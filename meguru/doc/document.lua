@@ -1735,6 +1735,16 @@ function MeguruDocument:getDocumentProps()
     return { title = title }
 end
 
+-- Stock ignores a separate series_index; ComicInfo keeps the number apart.
+function MeguruDocument:getProps(cached_doc_metadata)
+    local props = Document.getProps(self, cached_doc_metadata)
+    local source = cached_doc_metadata or self:getDocumentProps()
+    if props.series_index == nil and type(source) == "table" then
+        props.series_index = tonumber(source.series_index)
+    end
+    return props
+end
+
 -- A cover is never shown larger than the screen; free the input when copied.
 local function fitScreen(bb)
     local w, h = bb:getWidth(), bb:getHeight()

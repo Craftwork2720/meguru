@@ -30,6 +30,15 @@ folds only because the descriptor it projects has no series *field* for the titl
 to sit beside. And **the entry is read once per document** (`self._comic_info`,
 with `false` for "read, none there"), because it opens the archive.
 
+**The number needs a second seam, because KOReader discards a separate
+`series_index`.** `Document:getProps` splits only a `"Series #N"` suffix out of
+`series`; a sibling `series_index` key is ignored, so the FileManager would group
+these books by series and then sort each group by title. `MeguruDocument:getProps`
+calls the stock method and rejoins ComicInfo's `Number` from `getDocumentProps`;
+`Reader.infoFields` still reads the two halves apart, so nothing is folded. A
+sidecar's `doc_props` is not refreshed until the book is opened again, which is
+when ReaderUI rewrites them.
+
 **The archive is indexed once; it is not walked twice.** `meguru/zip` reads the
 end-of-central-directory record and the central directory in two reads, then
 jumps to an entry by its local-header offset. The reason is measured: libarchive's
