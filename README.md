@@ -58,6 +58,8 @@ Tap the middle of the screen to switch views or change the zoom. With **Auto-rot
 
 **Panels+:** Meguru works with [Panels+](https://github.com/KristanLaimon/PanelsPlus), which adds OCR and text selection (needs an OCR model installed). OCR is available only through Panels+.
 
+**Magnifier:** Meguru works with [Magnifier](https://github.com/Craftwork2720/magnifier.koplugin), a separately installed companion plugin that lets you hold to enlarge speech bubbles and small details, including on two-page spreads.
+
 ### Opening .cbz files
 
 Use **Open with… → Meguru** in the file browser.
