@@ -1973,10 +1973,11 @@ function MeguruDocument:_pairSides(pair)
 end
 
 -- Which page of the on-screen spread a point is in; drawPage's split inverse.
+-- Fourth value: the page's drawn scale inside the pair, 1 outside one.
 function MeguruDocument:spreadPageAt(pageno, x, y)
     local pair = self:spreadUnitFor(pageno)
     if not (pair and pair.b) then
-        return pageno, x, y
+        return pageno, x, y, 1
     end
     local layout = self:_pairLayout(pair)
     local left, right = layout.left, layout.right
@@ -1984,9 +1985,10 @@ function MeguruDocument:spreadPageAt(pageno, x, y)
     local seam = left.box.w * left.scale
     if x >= seam then
         return right.page, (x - seam) / right.scale + right.box.x,
-            y / right.scale + right.box.y
+            y / right.scale + right.box.y, right.scale
     end
-    return left.page, x / left.scale + left.box.x, y / left.scale + left.box.y
+    return left.page, x / left.scale + left.box.x, y / left.scale + left.box.y,
+        left.scale
 end
 
 -- One page's content box; a degenerate box means the whole page.
