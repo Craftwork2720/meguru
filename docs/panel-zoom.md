@@ -150,10 +150,10 @@ run.
 
 **For the reader with both installed, that means:** on the gesture this plugin is set to
 use, Panels+ answers unless the book, its series, or the `panel_owner` default asked for
-one of Meguru's views, in which case Meguru answers; on the hold, `off` gives the press to
-neither. The gesture Panels+ is not using stays its own — a hold when Meguru is on the tap
-— and Panels+'s own settings still decide what its sequence looks like. Meguru's panel
-feature — through the ⋮ → Meguru rows and the file-manager surface — still applies to the
+one of Meguru's views, in which case Meguru answers; `off` gives that gesture to neither.
+The gesture Panels+ is not using stays its own — a hold when Meguru is on the tap — and
+Panels+'s own settings still decide what its sequence looks like. Meguru's panel feature —
+through the ⋮ → Meguru rows and the file-manager surface — still applies to the
 *preference* side of the cascade below, which is per file and independent of who handles
 the press.
 
@@ -173,7 +173,9 @@ opens on the hold, the hold is Panels+'s and the tap is this plugin's: each row 
 its own plugin, and neither has to agree with the other. When Panels+ is itself set to
 the two-finger tap, both own the tap and the book's owner decides: `panelsPlusTakesTwoFinger`
 makes this plugin's handler consult `_meguru_panels_plus_yield` before opening, so
-`meguru` opens here and `panelsplus` declines and lets the rival's zone answer. That check
+`meguru` opens here and `panelsplus` declines and lets the rival's zone answer. While the
+book is `off`, the handler consumes the tap instead: Panels+'s own tap zone does not read
+`panel_zoom_enabled`, so declining would hand it a view the row turned off. That check
 runs on the tap, not at registration, because the rival's setting can change while the
 book is open.
 

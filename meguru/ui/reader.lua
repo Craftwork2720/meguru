@@ -1141,12 +1141,13 @@ end
 -- Nothing below claims the tap for stock; a refused or yielded tap answers false.
 local function openPanelViewFromTap(ui, ges)
     local hl = ui and ui.highlight
+    if not (hl and meguruPanelZoomWanted(hl)) then
+        -- A rival's tap zone does not read the file's off switch; stop it here.
+        return panelsPlusTakesTwoFinger(ui)
+    end
     -- Panels+ answers the same tap; it keeps it unless the book gave it to us.
     if panelsPlusTakesTwoFinger(ui)
-            and not (hl and hl._meguru_panels_plus_yield) then
-        return false
-    end
-    if not (hl and meguruPanelZoomWanted(hl)) then
+            and not hl._meguru_panels_plus_yield then
         return false
     end
     local ok, opened = pcall(meguruPanelZoom, hl, nil, ges,
@@ -1926,10 +1927,6 @@ local function buildCuratedOptions(ui)
         if ok_hold and on_hold == false then
             rival_gesture = _("the two-finger tap")
         end
-        -- Panels+'s own tap zone does not read this file's off switch.
-        local off_help = holdGestureChosen()
-            and _([["off" turns panel zoom off for this book, and keeps it off when the book is reopened.]])
-            or _([["off" turns Meguru's panel view off for this book; Panels+ keeps its own tap.]])
         panel_row = {
             name = "panel_view",
             name_text = _("Panel view"),
@@ -1956,7 +1953,7 @@ local function buildCuratedOptions(ui)
                 end
                 return Reader.panelViewMode(ui)
             end,
-            help_text = T(_([[Panels+ answers %1; its own settings choose the panel view. "panels+" leaves the gesture to it, while any of Meguru's three views takes it back. %2]]), rival_gesture, off_help),
+            help_text = T(_([[Panels+ answers %1; its own settings choose the panel view. "panels+" leaves the gesture to it, while any of Meguru's three views takes it back. "off" turns panel zoom off for this book, and keeps it off when the book is reopened.]]), rival_gesture),
         }
     end
     reading_options[#reading_options + 1] = panel_row
