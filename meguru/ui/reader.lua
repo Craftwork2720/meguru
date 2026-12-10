@@ -929,7 +929,7 @@ local function meguruPanelZoom(self, arg, ges, fallback, from_start)
                 ok_free and "not shown" or tostring(shown_free))
             return fallback(self, arg, ges)
         end
-        return
+        return true
     end
 -- Four return values: a missing slot shifts accepted into reason, not fails.
     local ok_detect, panels, accepted, reason = pcall(doc.getPanelsFromPage,
@@ -1053,6 +1053,10 @@ local function installPanelZoom(ui)
             -- false, not stock: the reader turned panel zoom off for this file.
             return false
         end
+        -- With the tap chosen, the hold is not this plugin's to take.
+        if Settings.get("panel_gesture") == "two_finger_tap" then
+            return false
+        end
         local native = nativePanelZoom()
         if native == nil then
             -- No native handler to fall back to: doing nothing is honest.
@@ -1067,11 +1071,16 @@ local function installPanelZoom(ui)
     return true
 end
 
--- The row's second answer while Panels+ owns the hold: on, with no view of ours.
+-- The hold is this plugin's only while the trigger is the hold.
+local function holdGestureChosen()
+    return Settings.get("panel_gesture") ~= "two_finger_tap"
+end
+
+-- The row's second answer when Panels+ answers the chosen gesture.
 local RIVAL_PANEL_ON = "panelsplus"
 
--- True while Panels+ sits above our wrapper and will answer the long-press.
-function Reader.panelsPlusActive(ui)
+-- True while Panels+ sits above our wrapper and is switched on.
+function Reader.panelsPlusPresent(ui)
     local hl = ui and ui.highlight
     local plugin = ui and ui.panelsplus
     if not (hl and type(plugin) == "table") then
@@ -1082,22 +1091,120 @@ function Reader.panelsPlusActive(ui)
         return false
     end
     local ok_enabled, enabled = pcall(function() return plugin:isEnabled() end)
-    if not ok_enabled or not enabled then
-        return false
-    end
-    local ok_hold, on_hold = pcall(function() return plugin:opensOnHold() end)
-    return not ok_hold or on_hold ~= false
+    return ok_enabled and enabled == true
 end
 
--- Panels+'s wrapper asks this field per press; nil hands the press back to us.
-local function setPanelsPlusYield(ui, yielded)
+-- True while Panels+ will answer the gesture this plugin's view opens on.
+function Reader.panelsPlusAnswers(ui)
+    if not Reader.panelsPlusPresent(ui) then
+        return false
+    end
+    local ok_hold, on_hold = pcall(function()
+        return ui.panelsplus:opensOnHold()
+    end)
+    if holdGestureChosen() then
+        return not ok_hold or on_hold ~= false
+    end
+    return ok_hold and on_hold == false
+end
+
+-- Panels+ answers the tap itself when it is switched on and not using the hold.
+local function panelsPlusTakesTwoFinger(ui)
+    if not Reader.panelsPlusPresent(ui) then
+        return false
+    end
+    local ok_hold, on_hold = pcall(function()
+        return ui.panelsplus:opensOnHold()
+    end)
+    return ok_hold and on_hold == false
+end
+
+-- The four stock corner taps give way to the view, as they do in Panels+.
+local TWO_FINGER_OVERRIDES = {
+    "two_finger_tap_top_left_corner",
+    "two_finger_tap_top_right_corner",
+    "two_finger_tap_bottom_left_corner",
+    "two_finger_tap_bottom_right_corner",
+}
+
+local function removeTwoFingerZone(ui)
+    local zone = ui and ui._meguru_two_finger_zone
+    if not zone then
+        return
+    end
+    ui._meguru_two_finger_zone = nil
+    if type(ui.unRegisterTouchZones) == "function" then
+        pcall(ui.unRegisterTouchZones, ui, { zone })
+    end
+end
+
+-- Nothing below claims the tap for stock; a refused or yielded tap answers false.
+local function openPanelViewFromTap(ui, ges)
+    local hl = ui and ui.highlight
+    -- Panels+ answers the same tap; it keeps it unless the book gave it to us.
+    if panelsPlusTakesTwoFinger(ui)
+            and not (hl and hl._meguru_panels_plus_yield) then
+        return false
+    end
+    if not (hl and meguruPanelZoomWanted(hl)) then
+        return false
+    end
+    local ok, opened = pcall(meguruPanelZoom, hl, nil, ges,
+        function() return false end)
+    if not ok then
+        logger.warn("Meguru: two-finger panel view failed:", opened)
+        return false
+    end
+    -- An opened view answers true; false is the refused page's fallback.
+    return opened ~= false
+end
+
+local function installTwoFingerZone(ui)
+    if type(ui.registerTouchZones) ~= "function"
+            or ui._meguru_two_finger_zone then
+        return
+    end
+    local zone = {
+        id = "meguru_two_finger_tap",
+        ges = "two_finger_tap",
+        screen_zone = { ratio_x = 0, ratio_y = 0, ratio_w = 1, ratio_h = 1 },
+        overrides = TWO_FINGER_OVERRIDES,
+        handler = function(ges) return openPanelViewFromTap(ui, ges) end,
+    }
+    local ok, err = pcall(ui.registerTouchZones, ui, { zone })
+    if not ok then
+        logger.warn("Meguru: two-finger tap zone failed:", err)
+        return
+    end
+    ui._meguru_two_finger_zone = zone
+end
+
+-- The trigger is the plugin's question, not the book's: one answer for all.
+function Reader.applyPanelGesture(plugin)
+    local ui = plugin and plugin.ui
+    local doc = ui and ui.document
+    if not (doc and doc.provider == "meguru") then
+        return false
+    end
+    if Settings.get("panel_gesture") == "two_finger_tap" then
+        installTwoFingerZone(ui)
+    else
+        removeTwoFingerZone(ui)
+    end
+    return true
+end
+
+-- The owner decides who answers: Panels+'s wrapper for the hold, our tap
+-- handler for the tap. With the tap chosen the hold stays Panels+'s.
+local function applyPanelOwner(ui, owner)
     local hl = ui and ui.highlight
     local plugin = ui and ui.panelsplus
     if not (hl and plugin) then
         return
     end
-    hl._meguru_panels_plus_yield = yielded and true or false
-    if yielded then
+    local ours = owner == "meguru"
+    hl._meguru_panels_plus_yield = ours
+    if holdGestureChosen() and ours then
         hl._panels_plus_plugin = nil
     else
         hl._panels_plus_plugin = plugin
@@ -1120,14 +1227,14 @@ function Reader.applyPanelZoomAnswer(plugin)
     if hl and hl._meguru_panel_zoom_pinned then
         hl.panel_zoom_enabled = hl._meguru_panel_zoom_answer == true
     end
-    local active = Reader.panelsPlusActive(ui)
-    ui._meguru_panels_plus_active = active
-    if not active then
+    local present = Reader.panelsPlusPresent(ui)
+    ui._meguru_panels_plus_active = present
+    if not present then
         return
     end
     local configurable = doc.configurable
     local owner = configurable and configurable.panel_owner
-    setPanelsPlusYield(ui, owner == "meguru")
+    applyPanelOwner(ui, owner)
 end
 
 -- One sentence per reason: the fixes differ, so a generic one would mislead.
@@ -1808,10 +1915,21 @@ local function buildCuratedOptions(ui)
             end
             return Reader.panelViewMode(ui)
         end,
-        help_text = _([[What holding on a page does. "panel cut" shows the panels the detector found, one at a time; "pan & zoom" keeps the page whole and moves a window over it; "free view" shows the page alone. "off" leaves the long-press to KOReader, and is remembered for the series like the views are. Long-press this row to make a view the default for new books. This is Meguru's own panel view — a panel plugin that answers the long-press itself is its own.]]),
+        help_text = _([[What the panel view shows. "panel cut" shows the panels the detector found, one at a time; "pan & zoom" keeps the page whole and moves a window over it; "free view" shows the page alone. "off" leaves the gesture to KOReader, and is remembered for the series like the views are. Long-press this row to make a view the default for new books. This is Meguru's own panel view — a panel plugin that answers the long-press itself is its own.]]),
     }
--- Panels+ sits above our wrapper: panels+ first, then every view of ours.
-    if Reader.panelsPlusActive(ui) then
+-- Panels+ answers this row's gesture: panels+ first, then our views.
+    if Reader.panelsPlusAnswers(ui) then
+        local rival_gesture = _("the long-press")
+        local ok_hold, on_hold = pcall(function()
+            return ui.panelsplus:opensOnHold()
+        end)
+        if ok_hold and on_hold == false then
+            rival_gesture = _("the two-finger tap")
+        end
+        -- Panels+'s own tap zone does not read this file's off switch.
+        local off_help = holdGestureChosen()
+            and _([["off" turns panel zoom off for this book, and keeps it off when the book is reopened.]])
+            or _([["off" turns Meguru's panel view off for this book; Panels+ keeps its own tap.]])
         panel_row = {
             name = "panel_view",
             name_text = _("Panel view"),
@@ -1833,12 +1951,12 @@ local function buildCuratedOptions(ui)
                     return "off"
                 end
                 local c = ui and ui.document and ui.document.configurable
-                if c and c.panel_owner == "meguru" then
-                    return Reader.panelViewMode(ui)
+                if not (c and c.panel_owner == "meguru") then
+                    return RIVAL_PANEL_ON
                 end
-                return RIVAL_PANEL_ON
+                return Reader.panelViewMode(ui)
             end,
-            help_text = _([[Panels+ answers the long-press by default; its own settings choose the panel view. "panels+" leaves the press to it, while any of Meguru's three views takes the press back. "off" turns panel zoom off for this book, and keeps it off when the book is reopened.]]),
+            help_text = T(_([[Panels+ answers %1; its own settings choose the panel view. "panels+" leaves the gesture to it, while any of Meguru's three views takes it back. %2]]), rival_gesture, off_help),
         }
     end
     reading_options[#reading_options + 1] = panel_row
@@ -1874,7 +1992,8 @@ local function redirectDefaults(config)
         end
         local value = values and values[position]
         local ui = config.ui
-        local owner_row = name == "panel_view" and Reader.panelsPlusActive(ui)
+        local owner_row = name == "panel_view"
+            and Reader.panelsPlusAnswers(ui)
 -- Off is not a view; panels+ is an owner, stored beside the view preference.
         if name == "panel_view"
                 and (value == "off"
@@ -2574,6 +2693,10 @@ function Reader.install(plugin)
         if not view and value ~= "off" and not rival then
             return true
         end
+        -- The row offers panels+ only while it answers; ignore a stale value.
+        if rival and not Reader.panelsPlusAnswers(ui) then
+            return true
+        end
 
         local hl = ui.highlight
         local want = view ~= nil or rival
@@ -2583,7 +2706,7 @@ function Reader.install(plugin)
             hl:onTogglePanelZoomSetting()
         end
 
-        local answers = Reader.panelsPlusActive(ui)
+        local answers = Reader.panelsPlusAnswers(ui)
         local function saveOwner(owner)
             configurable.panel_owner = owner
             local ds = ui.doc_settings
@@ -2601,12 +2724,12 @@ function Reader.install(plugin)
             end
             if answers then
                 saveOwner("meguru")
-                setPanelsPlusYield(ui, true)
+                applyPanelOwner(ui, "meguru")
             end
         elseif rival then
             if answers then
                 saveOwner("panelsplus")
-                setPanelsPlusYield(ui, false)
+                applyPanelOwner(ui, "panelsplus")
             end
             -- The dialog wrote panels+ into the view key; put a view back.
             local ds = ui.doc_settings
@@ -2625,7 +2748,7 @@ function Reader.install(plugin)
         else
             -- Off leaves the owner alone; turning the press back on returns to it.
             if answers then
-                setPanelsPlusYield(ui, configurable.panel_owner == "meguru")
+                applyPanelOwner(ui, configurable.panel_owner)
             end
             -- The dialog wrote off into the view key; put a view back.
             local ds = ui.doc_settings
@@ -2646,6 +2769,7 @@ end
 
 -- Rotation restored first, so the screen is right before a socket wait.
     plugin.onCloseDocument = function(self)
+        removeTwoFingerZone(self.ui)
         unregisterPairOffsetAction()
         unregisterPanelViewAction()
         if self._meguru_wide_rotate_installed then
@@ -2657,6 +2781,7 @@ end
     end
 
     plugin.onClose = function(self)
+        removeTwoFingerZone(self.ui)
         unregisterPairOffsetAction()
         unregisterPanelViewAction()
         if self._meguru_wide_rotate_installed then

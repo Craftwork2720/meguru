@@ -41,12 +41,12 @@ Works the same for local `.cbz` files and `.meguru` streams.
 | Night mode | Natural colours instead of a harsh negative |
 | Derainbow[^1] | Removes the rainbow shimmer on colour e-ink screens |
 | Hidden status bar | Less clutter while reading |
-| Panel reading | Long-press for panel-by-panel reading (see below) |
+| Panel reading | Long-press (or two-finger tap) for panel-by-panel reading (see below) |
 
 > [!TIP]
 > Tap a setting to apply it to the current book. Long-press it to make it the default for every new book.
 
-**Panel reading** (long-press a page) has three views:
+**Panel reading** opens on a long-press by default — **Settings → Open panels with** moves it to a two-finger tap — and has three views:
 
 - **Panel Cut**: each panel is shown by itself
 - **Pan & Zoom**: the whole page stays, and a window moves over it panel by panel

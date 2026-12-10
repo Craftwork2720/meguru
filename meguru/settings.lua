@@ -30,6 +30,9 @@ local DEFAULTS = {
     -- the swipe down that closes a view can trigger by accident.
     panel_edge_swipe  = false,
 
+    -- How this plugin's panel view opens: "hold" | "two_finger_tap".
+    panel_gesture     = "hold",
+
     -- Flashes each page turn in a Meguru book; KOReader's rate governs the rest.
     refresh_each_page = false,
 

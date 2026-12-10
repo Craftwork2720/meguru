@@ -96,7 +96,7 @@ function Meguru:onReadSettings(_config)
     end
     -- Seeded here: the panel defaults need to know whether Panels+ owns the press.
     if self.ui then
-        self.ui._meguru_panels_plus_active = Reader.panelsPlusActive(self.ui)
+        self.ui._meguru_panels_plus_active = Reader.panelsPlusPresent(self.ui)
     end
     local ok, err = pcall(Defaults.apply, self.ui, document)
     if not ok then
@@ -113,6 +113,7 @@ end
 -- Panels+ re-asserts the live field at ReadSettings; apply the file's answer and owner.
 function Meguru:onReaderReady()
     Reader.applyPanelZoomAnswer(self)
+    Reader.applyPanelGesture(self)
 end
 
 -- Same class on both surfaces; presence of a document picks the menu.

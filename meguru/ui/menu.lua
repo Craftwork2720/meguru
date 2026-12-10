@@ -1,5 +1,6 @@
 local Notification = require("ui/widget/notification")
 local UIManager = require("ui/uimanager")
+local Device = require("device")
 local logger = require("logger")
 local _ = require("gettext")
 local T = require("ffi/util").template
@@ -205,6 +206,40 @@ local function fullRefreshRow()
     }
 end
 
+-- A gesture is the plugin's question, unlike the per-book view it opens.
+local function panelGestureRow(plugin)
+    local function choose(value)
+        Settings.set("panel_gesture", value)
+        Reader.applyPanelGesture(plugin)
+        -- The hold changes hands with the gesture; re-apply its owner.
+        Reader.applyPanelZoomAnswer(plugin)
+    end
+    return {
+        text = _("Open panels with"),
+        help_text = _("What opens Meguru's panel view: a long-press or a two-finger tap. The tap needs a multitouch screen, replaces the long-press, and takes over KOReader's corner taps while a Meguru book is open. Applies to all Meguru books."),
+        sub_item_table = {
+            {
+                text = _("Long press"),
+                keep_menu_open = true,
+                checked_func = function()
+                    return Settings.get("panel_gesture") ~= "two_finger_tap"
+                end,
+                callback = function() choose("hold") end,
+            },
+            {
+                text = _("Two-finger tap"),
+                keep_menu_open = true,
+                -- A device that reports one touch has no tap to offer.
+                enabled_func = function() return Device:hasMultitouch() end,
+                checked_func = function()
+                    return Settings.get("panel_gesture") == "two_finger_tap"
+                end,
+                callback = function() choose("two_finger_tap") end,
+            },
+        },
+    }
+end
+
 local function panelEdgeSwipeRow()
     return {
         text = _("Edge swipe gestures in panel views"),
@@ -267,6 +302,7 @@ end
 function Menu.addFileManagerItems(plugin, menu_items)
     local settings = { opdsRow({}) }
     settings[#settings + 1] = fullRefreshRow()
+    settings[#settings + 1] = panelGestureRow(plugin)
     settings[#settings + 1] = panelEdgeSwipeRow()
     settings[#settings + 1] = excludeStatisticsRow(plugin)
     settings[#settings + 1] = comicInfoRow()
@@ -355,6 +391,7 @@ function Menu.addReaderItems(plugin, menu_items)
         settings[#settings + 1] = share
     end
     settings[#settings + 1] = fullRefreshRow()
+    settings[#settings + 1] = panelGestureRow(plugin)
     settings[#settings + 1] = panelEdgeSwipeRow()
     settings[#settings + 1] = excludeStatisticsRow(plugin)
 

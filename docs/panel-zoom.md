@@ -119,33 +119,63 @@ must land in stock's single-region viewer and never in a second sequence, or whi
 would depend on the page.
 
 **There is no row for who owns the gesture: one gesture cannot have two owners.** The
-*Panel view* row changes shape instead. While Panels+ sits above this plugin's wrapper, is
-enabled, and opens panels on the hold, the row puts `panels+` first, then `off` and the same
-three views. `panels+` leaves the press to Panels+ and is the owner a book starts with;
-`off` is the file's own `panel_zoom_enabled`, which stops stock's hold before either
-handler; any of the three views takes the press back for this plugin and opens that view.
-The owner is a third key beside the view and the switch: `kopt_panel_owner` per book,
-`panel_owner` in the series store, and `meguru/settings.lua` as the default for a book with
-neither. Disabled, set to another gesture, or loaded before this plugin, Panels+ no longer
-stands above the wrapper, the three views come back, and the owner is not a question.
+*Panel view* row changes shape instead. Panels+ is in the row while it sits above this
+plugin's wrapper, is switched on, and **answers the gesture this row sets**
+(`Reader.panelsPlusAnswers`): Panels+ opening on the hold while the trigger is the hold, or
+on the tap while the trigger is the tap. Then the row is `panels+`, `off` and the same
+three views, with `panels+` first. When Panels+ answers the other gesture the choice is
+not offered at all and the row is `off` and the three views — a control that cannot be
+chosen is kept out rather than greyed. When offered, `panels+` leaves the gesture to
+Panels+ and is the owner a book starts with; `off` is the file's own `panel_zoom_enabled`,
+which stops stock's hold before either handler; any of the three views takes the gesture
+back for this plugin and opens that view. The owner is a third key beside the view and the
+switch: `kopt_panel_owner` per book, `panel_owner` in the series store, and
+`meguru/settings.lua` as the default for a book with neither. Disabled or loaded before
+this plugin, Panels+ is not in the row either, and the owner is not a question.
 
 **Reading the rival's answer, and making it yield, is the price of that row.**
-`Reader.panelsPlusActive` asks the plugin registered as `panelsplus` whether it is enabled
-and whether it opens on the hold, and checks that our `press` is still below it; nothing
-else about the plugin is read. `meguru` ownership is enforced by writing one field:
-Panels+'s wrapper consults `_panels_plus_plugin` on every press, so clearing it makes the
-wrapper delegate to its saved original — this plugin's `press` — and `panelsplus` ownership
-puts the plugin back. Panels+ also forces `panel_zoom_enabled` back on while reading
+`Reader.panelsPlusPresent` asks the plugin registered as `panelsplus` whether it is
+switched on and checks that our `press` is still below it; `Reader.panelsPlusAnswers`
+adds whether it opens on the gesture this plugin uses. Nothing else about the plugin is
+read. `meguru` ownership is enforced on two fields: Panels+'s wrapper consults
+`_panels_plus_plugin` on every hold, so clearing it makes the wrapper delegate to its
+saved original — this plugin's `press` — and `panelsplus` ownership puts the plugin back;
+the tap zone consults `_meguru_panels_plus_yield`, so the same owner makes this plugin's
+zone open or decline before the rival's zone is reached. With the two-finger trigger the
+hold is not this plugin's, so `applyPanelOwner` leaves `_panels_plus_plugin` set and only
+the tap follows the owner. Panels+ also forces `panel_zoom_enabled` back on while reading
 settings, so an `off` would not survive a reopen with nothing else done: `onReaderReady`
 re-asserts the file's answer and applies the owner after every `ReadSettings` handler has
 run.
 
-**For the reader with both installed, that means:** Panels+ answers unless the book, its
-series, or the `panel_owner` default asked for one of Meguru's views, in which case Meguru
-answers; `off` gives the press to neither. Panels+'s own settings still decide what its
-sequence looks like. Meguru's panel feature — through the ⋮ → Meguru rows and the
-file-manager surface — still applies to the *preference* side of the cascade below, which is
-per file and independent of who handles the press.
+**For the reader with both installed, that means:** on the gesture this plugin is set to
+use, Panels+ answers unless the book, its series, or the `panel_owner` default asked for
+one of Meguru's views, in which case Meguru answers; on the hold, `off` gives the press to
+neither. The gesture Panels+ is not using stays its own — a hold when Meguru is on the tap
+— and Panels+'s own settings still decide what its sequence looks like. Meguru's panel
+feature — through the ⋮ → Meguru rows and the file-manager surface — still applies to the
+*preference* side of the cascade below, which is per file and independent of who handles
+the press.
+
+**The trigger is a plugin-wide preference of this plugin's own — long-press or two-finger
+tap.** The *Open panels with* row under Tools → Meguru → Settings writes `panel_gesture`
+in `meguru/settings.lua`; it is not part of the per-book cascade, because how a view is
+opened is a question about the plugin, not about the book. `Reader.applyPanelGesture` runs
+at `onReaderReady` and from that row: with `two_finger_tap` it registers one full-screen
+`two_finger_tap` touch zone that overrides the four corner zones, and `press` returns
+false for the hold, so the hold and the tap are never both this plugin's. The zone calls
+the same `meguruPanelZoom` the hold does — the panel under the tap, the book's view, the
+same `meguruPanelZoomWanted` — so `off` in the *Panel view* row stops both. Choosing
+*Long press* again, and closing the book, remove the zone.
+
+**Two plugins can own two gestures; they cannot own one.** While Panels+ is enabled and
+opens on the hold, the hold is Panels+'s and the tap is this plugin's: each row describes
+its own plugin, and neither has to agree with the other. When Panels+ is itself set to
+the two-finger tap, both own the tap and the book's owner decides: `panelsPlusTakesTwoFinger`
+makes this plugin's handler consult `_meguru_panels_plus_yield` before opening, so
+`meguru` opens here and `panelsplus` declines and lets the rival's zone answer. That check
+runs on the tap, not at registration, because the rival's setting can change while the
+book is open.
 
 **Panels+ OCR reads these pages through a bitmap seam on the document.** A reader that has
 Panels+ loaded gives its Meguru document the shapes that plugin asks for —
@@ -171,7 +201,8 @@ closes, so a stored choice of it is simply skipped by the Dispatcher in any othe
 
 ### The sequence
 
-**A long-press shows the page's panels in reading order, one at a time.**
+**The panel view shows the page's panels in reading order, one at a time**, whichever
+gesture opens it.
 
 `meguru/panel.lua` is the detector, and it is pure: a decoded page goes in
 (`Image.rasterFor`), ordered panels come out in **full native** coordinates. It
@@ -871,7 +902,7 @@ is aiming at a panel, and refusing would turn the gesture into a no-op for havin
 
 ### The other view: a window over the page
 
-**A long-press opens one of two views, and the book's own answer picks which.** Cropped — the
+**The panel view opens one of two ways, and the book's own answer picks which.** Cropped — the
 panels cut out of the page, each its own image, quad-masked. Or *window*: the page
 stays whole and a rectangle moves over it at one fixed zoom, anchored to the panel's
 edges. The value is the book's `kopt_panel_view`, and there are **two controls for it: the
@@ -889,8 +920,9 @@ what the code is called, so neither is a rename of the other.
 
 **The row is also where "no panel view at all" is chosen**, which is a different question with a
 different answer: KOReader's own per-book `panel_zoom_enabled`, the ⋮ row *Allow panel zoom*. One
-row answers both because that is the question a reader has — what happens when I hold on a page —
-and the row's `current_func` is what reads the two keys as one value
+row answers both because that is the question a reader has — what happens when I open the panel
+view (on a hold by default, or on the two-finger tap) — and the row's `current_func` is what reads
+the two keys as one value
 (`meguru/ui/reader.lua`'s `onMeguruPanelViewUpdate` is where they are written as one).
 
 **A long-press on the row sets the default view for new books** — one of the three, because the

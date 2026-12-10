@@ -199,15 +199,19 @@ it**: the fourth answer travels like the three views, so turning the panel view 
 chapter turns it off in the next, and the only place "set as default" declines an answer is
 the preference, which can only hold a view.
 
-**With Panels+ answering the long-press, the row puts `panels+` first, then `off` and the
-same three views.** `panels+` leaves the press to Panels+ and is the owner a book starts
-with; any view takes the press back for this plugin; `off` is the same per-book
-`panel_zoom_enabled`. The owner is a third key beside the view and the switch —
+**Panels+ is in the row while Panels+ answers the gesture the row sets.** With both on the
+hold, the row puts `panels+` first, then `off` and the same three views; with both on the
+two-finger tap it does the same, and the tap is the one the owner decides. When Panels+
+answers the other gesture the choice is not offered at all — the row is `off` and the
+three views — because a control that cannot be chosen is kept out rather than greyed; see
+[panel-zoom](panel-zoom.md). `panels+` leaves the gesture to Panels+ and is the owner a
+book starts with; any view takes the gesture back for this plugin; `off` is the same
+per-book `panel_zoom_enabled`. The owner is a third key beside the view and the switch —
 `kopt_panel_owner` per book, `panel_owner` in the series store and `meguru/settings.lua`
-as the default — and `current_func` reads all three. Long-press on `panels+` or a view
-sets that answer as the default; on `off` it still declines. Panels+ forces the live field
-on while reading settings, so the file's `off` and the owner are applied in `onReaderReady`;
-see [panel-zoom](panel-zoom.md).
+as the default — and `current_func` reads all three. Long-press on `panels+` or a view sets
+that answer as the default; on `off` it still declines. Panels+ forces the live field on
+while reading settings, so the file's `off` and the owner are applied in `onReaderReady`,
+and again when *Open panels with* changes the trigger.
 
 **One row is also offered to KOReader's gesture editor**, where a reader binds a tap, a swipe or a key to it instead: *Meguru: toggle pair offset (two-page view)*, registered as `meguru_pair_offset` and listed under **Fixed layout documents**, beside *Toggle page flipping* and *Toggle panel zoom* — prefixed because that list is shared with stock's own actions, so nothing in it would otherwise say whose it is. **It exists only while one of our books is open**, because that list is per process and not per book: `ui/reader.lua` registers it in `Reader.install` and removes it from `onCloseDocument` and `onClose`, so a Meguru book offers it and no other surface does. Left registered everywhere, it was offered to the file browser and to every fixed-layout document as well — the section is a list rather than a gate, and a gesture bound in the file browser is a gesture a reader watches do nothing. A binding already made is unaffected: it lives in the profile, and the action it names is back the next time a book of ours is open. The action fires `MeguruPairOffsetToggle`, and the handler for it is installed per reader like every other handler in `ui/reader.lua`.
 
@@ -309,18 +313,24 @@ Invariants when touching these rows:
 - **A `Settings` submenu on both surfaces, and both open it with an `OPDS` row** — the
   reader's holds the rows that are about a book being read (auto-open next in series,
   remember settings for this series — for this folder on a local `.cbz` —, full refresh
-  on every page turn, hide status bar, `OPDS`, `Read metadata from ComicInfo.xml`, default
-  reader for `.cbz`, check for updates), the FileManager's the ones that are not. `OPDS`
+  on every page turn, open panels with, hide status bar, `OPDS`, `Read metadata from
+  ComicInfo.xml`, default reader for `.cbz`, check for updates), the FileManager's the
+  ones that are not. `OPDS`
   is where the rows whose subject is a server live: the position report (reader only —
   a consent the FileManager has no book to give), the save folder, subfolder per server
-  and `Covers for folders`. **No panel row is among
+  and `Covers for folders`. **No per-book panel row is among
   them**, and that is a decision rather than an omission: the panel choices are per book,
   and a preference row here would be a plugin-wide answer to a per-book question. Two live
   in the viewer's own button row, where the reader can see what they do while looking at
   the page they do it to, and the view is the bottom dialog's *Panel view* row — see
   `docs/panel-zoom.md`. A row here would also be undone by another panel plugin, whose
-  long-press takes over the panels while the row still describes Meguru's own. The
-  FileManager's depth is a deliberate cost, paid so the two menus read the same. No
+  long-press takes over the panels while the row still describes Meguru's own.
+  **The one panel row that is global is *Open panels with***, and it is not that
+  question: it chooses this plugin's trigger, which belongs to the plugin and not to the
+  book, so one answer for every book is the right shape. It describes only this plugin's
+  own gesture, which is what keeps it truthful while a rival owns the other one; see
+  [panel-zoom](panel-zoom.md). The FileManager's depth is a deliberate cost, paid so the
+  two menus read the same. No
   `sorting_hint` exists below the top-level `meguru` item — the sorter only ever orders
   a page's own rows.
 - **`Full refresh on every page turn` is a switch of the plugin's own, not a second door
