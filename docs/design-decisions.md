@@ -107,6 +107,17 @@ two pixels of ink and the fallback retry only fires once the fast pass has alrea
 suspicious. The horizontal cap is free on the same evidence and costs no resolution that any
 threshold reads.
 
+**The cross-page check follows the printed number's baseline, not the cut.** The guard ported
+from `pagenumbercrop` compares a page's cut with the running median and drops the crop when it
+is more than 3% of the page height away. A cut is the artwork's bottom edge, though, and that is
+what moves page to page: on Kavita chapter 172684 (Handyman Saitou v01) one page's last panel
+ends at 88.0% of the page height where its neighbours end at 90.9–94.8% (median 91.6%), so a
+correctly found number was dropped, while a caption line's cut at 92.3% sat 0.7% from the median
+and was cropped. What is stable is the number's own baseline: of the chapter's 29 sampled pages,
+21 of the 22 bands that produce a crop sit on the same row — 1304.5 px, 0.966 of the height —
+and the 22nd, at 0.937, is that caption line. The history stores the band's bottom and allows
+2% of the page height; the caption is refused, the number under a short panel is not.
+
 **And both of the ported rules are the crop, not rows beside it.** They were two toggles of their
 own — "Page Number Crop" and "No crop on blank pages" — mirroring that plugin's rows one for one;
 they are now what *Crop* at `auto` means, so the *Page* tab has a single row and there is no way

@@ -2511,7 +2511,8 @@ local function meguruAnalyzeStrip(bb, y_start_override)
     -- The artwork cut is its own bottom edge, returned unchanged.
     local crop_y = panel_bottom or (stack_top - gutter_len)
     local log_detail = string.format("crop_y=%d %s", crop_y, fallback_detail)
-    return crop_y, log_detail
+    -- Lowest band's bottom: the printed number's baseline, stable per book.
+    return crop_y, log_detail, nil, first.bottom
 end
 
 -- Mostly-blank check (<10% content); content is what departs from the margin.
@@ -2615,37 +2616,43 @@ function MeguruDocument:_meguruPagenumStrip(pageno)
         if not bb then
             return 0, "render returned no tile", false
         end
-        local ok, rel_y, rel_detail, rel_suspicious = pcall(meguruAnalyzeStrip, bb, 0)
+        local ok, rel_y, rel_detail, rel_suspicious, rel_number_bottom =
+            pcall(meguruAnalyzeStrip, bb, 0)
         bb:free()
         if not ok or type(rel_y) ~= "number" then
             return 0, "analysis error", false
         end
+        local number_bottom
+        if rel_number_bottom then
+            number_bottom = strip_y0_nat + rel_number_bottom / zoom
+        end
         if rel_y > 0 then
             rel_y = strip_y0_nat + rel_y / zoom -- strip pixels -> native page y
         end
-        return rel_y, rel_detail or "", rel_suspicious or false
+        return rel_y, rel_detail or "", rel_suspicious or false, number_bottom
     end
 
     local zoom_fast = math.min(700 / strip_h_nat, 2.0)
-    local crop_y, detail, suspicious = renderAndAnalyze(zoom_fast)
+    local crop_y, detail, suspicious, number_bottom = renderAndAnalyze(zoom_fast)
     local used_fallback = false
 
     if crop_y == 0 and suspicious then
         -- Only noise bands at the fast zoom: the number needs more rows.
         local zoom_fallback = math.min(1000 / strip_h_nat, 2.5)
-        local crop_y2, detail2 = renderAndAnalyze(zoom_fallback)
+        local crop_y2, detail2, _, number_bottom2 = renderAndAnalyze(zoom_fallback)
         used_fallback = true
         if crop_y2 > 0 then
-            crop_y, detail = crop_y2, detail2 .. " [fallback zoom]"
+            crop_y, detail, number_bottom =
+                crop_y2, detail2 .. " [fallback zoom]", number_bottom2
         else
             detail = detail .. " | fallback zoom: " .. detail2
         end
     end
 
-    if crop_y > 0 then
-        -- Cross-page sanity: an outlier band is re-checked, then dropped.
+    if crop_y > 0 and number_bottom then
+        -- Sanity is the number's own baseline; the cut follows the artwork edge.
         local history = self._meguru_pagenum_history
-        local frac = crop_y / page_size.h
+        local frac = number_bottom / page_size.h
         if #history >= 3 then
             local sorted = {}
             for _, f in ipairs(history) do
@@ -2653,19 +2660,24 @@ function MeguruDocument:_meguruPagenumStrip(pageno)
             end
             table.sort(sorted)
             local median = sorted[math.ceil(#sorted / 2)]
-            local tolerance = 0.03
+            local tolerance = 0.02
             if math.abs(frac - median) > tolerance then
                 if not used_fallback then
                     local zoom_fallback = math.min(1000 / strip_h_nat, 2.5)
-                    local crop_y2, detail2 = renderAndAnalyze(zoom_fallback)
-                    local frac2 = crop_y2 > 0 and (crop_y2 / page_size.h) or nil
+                    local crop_y2, detail2, _, number_bottom2 =
+                        renderAndAnalyze(zoom_fallback)
+                    local frac2 = number_bottom2 and (number_bottom2 / page_size.h) or nil
                     if frac2 and math.abs(frac2 - median) <= tolerance then
                         crop_y, detail, frac = crop_y2,
                             detail2 .. " [fallback zoom, matched history]", frac2
                     else
+                        detail = detail .. string.format(
+                            " | outlier vs history (median=%.3f)", median)
                         crop_y = 0
                     end
                 else
+                    detail = detail .. string.format(
+                        " | outlier vs history (median=%.3f)", median)
                     crop_y = 0
                 end
             end
