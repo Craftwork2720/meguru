@@ -2043,6 +2043,12 @@ local function installInfoPanel(config)
         if index == info_index then
 -- config.ui is this ReaderUI, so the popup reads the document on screen now.
             Info.show(Reader.infoFields(config.ui))
+-- IconButton's flash refreshes "fast"; DU drops the ring's light grey.
+            local menu = self.config_menubar
+            local item = menu and menu.menu_items and menu.menu_items[info_index]
+            if item and item.dimen then
+                UIManager:setDirty(self, "ui", item.dimen)
+            end
             return true
         end
         return orig(self, index, ...)
@@ -2065,6 +2071,9 @@ local function curateConfigMenu(plugin)
     local wrapper = function(cfg, ...)
         local stock_options = cfg.options
 -- cfg.ui is this ReaderUI; options are swapped before orig builds the dialog.
+-- Before orig: the info icon reads this ratio as the dialog is built.
+        local fields = Reader.infoFields(cfg.ui)
+        Icons.setProgress(fields and fields.page, fields and fields.total)
         cfg.options = buildCuratedOptions(cfg.ui)
 -- Clamped to panels, not entries: a stock index could land on the Info button.
         if type(cfg.last_panel_index) ~= "number" or cfg.last_panel_index < 1 then

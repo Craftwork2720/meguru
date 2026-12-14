@@ -49,7 +49,16 @@ silently wear `appbar.pageview`, which is the *Reading* tab's.
 
 **One more icon sits beside them and is not a tab.** It opens the Info popup — the page,
 how far through the book that is, and what the book says about itself — and it carries no
-panel at all. The dialog offers no other way to put a *button* in that bar: the bar is
+panel at all. Its own glyph is a progress ring: the info "i" inside a circle whose black
+arc is `page / total`, the same ratio the popup's bar shows, over a grey track, so the
+progress reads without opening the popup. The menu bar takes only an icon name, so
+`curateConfigMenu` hands the ratio to `meguru/icons` (`Icons.setProgress`) before the
+dialog builds its items, and the `IconWidget` wrap in `Icons.install` swaps in the drawn
+ring in place of `info.svg`; with no total to measure, the shipped SVG glyph is used.
+Tapping the button flashes through `IconButton`'s `"fast"` refresh, which on Kindle's
+DU waveform is forced monochrome and would drop the light grey track, so
+`installInfoPanel` queues a `"ui"` refresh for the icon's region beside the popup.
+The dialog offers no other way to put a *button* in that bar: the bar is
 built from `config_options`, one `IconButton` per entry, and every one of them dispatches
 the same `ShowConfigPanel` event. So the entry is added and the event is answered for it
 — `installInfoPanel`, a wrap on the dialog *instance* installed in `curateConfigMenu`
