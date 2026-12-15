@@ -73,7 +73,7 @@ function Icons.ring(percent, width, height)
     local cx, cy = width / 2, height / 2
     local radius = 10 * unit
     local track_half = 0.5 * unit
-    local arc_half = 0.75 * unit
+    local arc_half = track_half
     local track_gray = 0xB0
     local sweep = percent * 2 * math.pi
     local full = sweep >= 2 * math.pi - 1e-6
