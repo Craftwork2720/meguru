@@ -100,15 +100,11 @@ local function showDescription(text)
     })
 end
 
--- A TextBoxWidget takes no events, so this wraps one to claim the tap.
-local SummaryItem = InputContainer:extend{}
+-- Plain widgets take no events, so this wraps one to claim the tap.
+local TapItem = InputContainer:extend{}
 
-function SummaryItem:init()
-    self[1] = TextBoxWidget:new{
-        text = self.text,
-        width = self.width,
-        face = Font:getFace("smallinfofont"),
-    }
+function TapItem:init()
+    self[1] = self.child
     -- Own Geom because `paintTo` writes onto `self.dimen`, the range below.
     local size = self[1]:getSize()
     self.dimen = Geom:new{ x = 0, y = 0, w = size.w, h = size.h }
@@ -122,7 +118,7 @@ function SummaryItem:init()
     }
 end
 
-function SummaryItem:onTap()
+function TapItem:onTap()
     if self.tap_callback then
         self.tap_callback()
     end
@@ -178,10 +174,13 @@ function Info.show(fields)
     -- Width from the dialog: the same answer its own title is wrapped to.
     local width = dialog:getAddedWidgetAvailableWidth()
     local body = VerticalGroup:new{ align = "left" }
+    -- Title's own gap is tight against the page row; add breathing room.
+    table.insert(body, VerticalSpan:new{ width = Size.padding.default })
 
+    local progress = VerticalGroup:new{ align = "left" }
     local current_line = pageLine(page, total)
     if current_line then
-        table.insert(body, TextBoxWidget:new{
+        table.insert(progress, TextBoxWidget:new{
             text = current_line,
             width = width,
             face = Font:getFace("infofont"),
@@ -191,19 +190,32 @@ function Info.show(fields)
 
     -- Without both numbers there is no bar, rather than an invented "0 %".
     if measured then
-        table.insert(body, VerticalSpan:new{ width = Size.padding.default })
-        table.insert(body, ProgressWidget:new{
+        table.insert(progress, VerticalSpan:new{ width = Size.padding.default })
+        table.insert(progress, ProgressWidget:new{
             width = width,
             height = Screen:scaleBySize(10),
             percentage = percent,
         })
-        table.insert(body, VerticalSpan:new{ width = Size.padding.default })
-        table.insert(body, TextBoxWidget:new{
+        table.insert(progress, VerticalSpan:new{ width = Size.padding.default })
+        table.insert(progress, TextBoxWidget:new{
             text = T(_("%1 %"), math.floor(percent * 100 + 0.5)),
             width = width,
             face = Font:getFace("smallinfofont"),
             alignment = "center",
         })
+    end
+    if #progress > 0 then
+        if type(fields.show_goto) == "function" then
+            table.insert(body, TapItem:new{
+                child = progress,
+                tap_callback = function()
+                    UIManager:close(dialog)
+                    fields.show_goto()
+                end,
+            })
+        else
+            table.insert(body, progress)
+        end
     end
 
     local lines = metaLines(fields)
@@ -220,9 +232,12 @@ function Info.show(fields)
     local description = plainText(fields.description)
     if description then
         table.insert(body, VerticalSpan:new{ width = Size.padding.default })
-        table.insert(body, SummaryItem:new{
-            text = excerpt(description),
-            width = width,
+        table.insert(body, TapItem:new{
+            child = TextBoxWidget:new{
+                text = excerpt(description),
+                width = width,
+                face = Font:getFace("smallinfofont"),
+            },
             tap_callback = function() showDescription(description) end,
         })
     end

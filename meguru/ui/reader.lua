@@ -2128,6 +2128,11 @@ function Reader.infoFields(ui)
         page  = currentPage(ui),
         total = type(doc.getPageCount) == "function" and doc:getPageCount() or nil,
     }
+-- Stock ReaderGoto owns the prompt; the config menu behind must not stay open.
+    fields.show_goto = function()
+        ui:handleEvent(Event:new("CloseConfigMenu"))
+        ui:handleEvent(Event:new("ShowGotoDialog"))
+    end
     if doc.local_cbz then
         fields.series      = props.series
         fields.volume      = props.series_index
