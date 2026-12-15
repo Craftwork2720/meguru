@@ -77,6 +77,7 @@ PANEL_SHEAR_FIT_SLOPE_MAX = 0.315
 PANEL_SHEAR_REFINE_EPS = 0.005
 # A drawn panel border is a thin ink band standing out of its neighbours.
 PANEL_LINE_SUPPORT = 0.85
+PANEL_LINE_SHARP = 0.85
 PANEL_LINE_MAX_THICK = 6
 PANEL_LINE_LIGHT = 0.40
 PANEL_LINE_CHILD_INK = 0.06
@@ -85,7 +86,6 @@ PANEL_LINE_EDGE_STRIP = 0.10
 # A line well inside a framed panel is artwork, not a border between panels.
 PANEL_LINE_FRAME_SIDES = 3
 PANEL_LINE_FRAME_MARGIN = 0.10
-PANEL_LINE_FRAME_SLACK = 0.15
 PANEL_HATCH_GAP = 18
 PANEL_HATCH_LINE_SUPPORT = 0.80
 PANEL_HATCH_BANDS = 6
@@ -446,7 +446,7 @@ def line_bands(projection, frm, to, span, support=None):
                 lo = projection[a - 1] if a - 1 >= frm else 0
                 hi = projection[b + 1] if b + 1 <= to else 0
                 sharp = (projection[a] + projection[b]) / 2
-                if max(lo, hi) < sharp * 0.75:
+                if max(lo, hi) < sharp * PANEL_LINE_SHARP:
                     bands.append({"from": a, "to": b, "thick": thick,
                                   "support": sharp / span})
             index = b + 1
@@ -515,16 +515,14 @@ def inside_frame(ctx, x0, x1, y0, y1, axis):
         if axis == "rows":
             if not (by0 < y0 and by1 > y1):
                 continue
-            overlap = min(bx1, x1) - max(bx0, x0) + 1
-            if overlap < (x1 - x0 + 1) * (1.0 - PANEL_LINE_FRAME_SLACK):
+            if min(bx1, x1) < max(bx0, x0):
                 continue
             if min(y0 - by0, by1 - y1) > body["h"] * PANEL_LINE_FRAME_MARGIN:
                 return body
         else:
             if not (bx0 < x0 and bx1 > x1):
                 continue
-            overlap = min(by1, y1) - max(by0, y0) + 1
-            if overlap < (y1 - y0 + 1) * (1.0 - PANEL_LINE_FRAME_SLACK):
+            if min(by1, y1) < max(by0, y0):
                 continue
             if min(x0 - bx0, bx1 - x1) > body["w"] * PANEL_LINE_FRAME_MARGIN:
                 return body

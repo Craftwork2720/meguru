@@ -525,22 +525,24 @@ happen to exercise — and the drawn page above is the evidence that it lives.
 
 **A drawn border is a separator when it is a sharp thin ink band across the region.**
 `lineBands` takes projection peaks at `PANEL_LINE_SUPPORT` (0.85 of the region span) whose
-neighbours fall below 75% of the peak and whose thickness is at most `PANEL_LINE_MAX_THICK`
-(6); a cut is refused through a framed body or inside a framed body's interior (three or
-more straight sides, more than 10% of its size from the edges — a narration box or a wall
-line, not a panel border; `PANEL_LINE_FRAME_SIDES`, `PANEL_LINE_FRAME_MARGIN`,
-`PANEL_LINE_FRAME_SLACK`), needs both children above `PANEL_LINE_CHILD_INK` (6%) and the
-panel floors, needs at least one side to be paper (`PANEL_LINE_LIGHT`, 40%), and refuses
-a band that would strand a narrow strip at the page edge (`PANEL_LINE_EDGE_STRIP`, 10%).
+neighbours fall below 85% of the peak (`PANEL_LINE_SHARP`) and whose thickness is at most
+`PANEL_LINE_MAX_THICK` (6); a cut is refused through a framed body or when the line
+crosses a framed body's interior (three or more straight sides, more than 10% of its size
+from the edges — a narration box, a wall line or a stroke that happens to line up with
+another panel's border, not a panel border; `PANEL_LINE_FRAME_SIDES`,
+`PANEL_LINE_FRAME_MARGIN`), needs both children above `PANEL_LINE_CHILD_INK` (6%) and
+the panel floors, needs at least one side to be paper (`PANEL_LINE_LIGHT`, 40%), and
+refuses a band that would strand a narrow strip at the page edge (`PANEL_LINE_EDGE_STRIP`,
+10%).
 Parallel bands within `PANEL_HATCH_GAP` (18) are dropped when two or more repeat around
 one, and a page carrying `PANEL_HATCH_BANDS` (6) sharp full-span strokes at 0.80 support
 disables this whole pass: a typographic cover's speed lines otherwise become strip panels
 (16324-170619-p001 stays one panel with it). This pass runs only when no straight or
 sheared cut was found, so a page the cut already decomposes keeps its exact leaves. On
-chapter 171468 no page's count falls: p007 1→4, p009 2→4, p027 1→2, p037 1→3, p039 2→4,
-p049 1→2, p053 1→3, p056 2→4, p058 1→3, p061 1→3, p070 1→2, p075 1→2, p111 2→3 and
-p145 1→3 (p082, p086, p089, p091, p094 and p103 repeat the same pages later in the
-chapter). The reference pages of `docs/development.md` keep their six leaves.
+chapter 171468 no page's count falls: p007 1→4, p008 2→3, p009 2→4, p027 1→2, p037 1→3, p039 2→4,
+p049 1→2, p053 1→3, p056 2→4, p058 1→3, p061 1→3, p070 1→2, p075 1→2, p111 2→3,
+p125 1→2 and p145 1→3 (p082, p086, p089, p091, p094 and p103 repeat the same pages later
+in the chapter). The reference pages of `docs/development.md` keep their six leaves.
 
 Also not ported: the comic border-stroke plane (`segment_border_split`), off in 1.3's
 own defaults and for a good reason — at map resolution a shared border between two

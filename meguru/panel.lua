@@ -78,6 +78,7 @@ local PANEL_SHEAR_REFINE_EPS = 0.005
 
 -- A drawn panel border is a thin ink band standing out of its neighbours.
 local PANEL_LINE_SUPPORT = 0.85
+local PANEL_LINE_SHARP = 0.85
 local PANEL_LINE_MAX_THICK = 6
 local PANEL_LINE_LIGHT = 0.40
 local PANEL_LINE_CHILD_INK = 0.06
@@ -86,7 +87,6 @@ local PANEL_LINE_EDGE_STRIP = 0.10
 -- A line well inside a framed panel is artwork, not a border between panels.
 local PANEL_LINE_FRAME_SIDES = 3
 local PANEL_LINE_FRAME_MARGIN = 0.10
-local PANEL_LINE_FRAME_SLACK = 0.15
 local PANEL_HATCH_GAP = 18
 local PANEL_HATCH_LINE_SUPPORT = 0.80
 local PANEL_HATCH_BANDS = 6
@@ -758,7 +758,7 @@ local function lineBands(projection, from, to, span, support)
                 local lo = a - 1 >= from and projection[a - 1] or 0
                 local hi = b + 1 <= to and projection[b + 1] or 0
                 local sharp = (projection[a] + projection[b]) / 2
-                if math.max(lo, hi) < sharp * 0.75 then
+                if math.max(lo, hi) < sharp * PANEL_LINE_SHARP then
                     bands[#bands + 1] = {
                         from = a, to = b, thick = thick,
                         support = sharp / span,
@@ -823,21 +823,17 @@ local function insideFrame(ctx, x0, x1, y0, y1, axis)
             local bx0, bx1 = b.x, b.x + b.w - 1
             local by0, by1 = b.y, b.y + b.h - 1
             if axis == "rows" then
-                if by0 < y0 and by1 > y1 then
-                    local overlap = math.min(bx1, x1) - math.max(bx0, x0) + 1
-                    if overlap >= (x1 - x0 + 1) * (1 - PANEL_LINE_FRAME_SLACK)
-                        and math.min(y0 - by0, by1 - y1)
-                            > b.h * PANEL_LINE_FRAME_MARGIN then
-                        return b
-                    end
-                end
-            elseif bx0 < x0 and bx1 > x1 then
-                local overlap = math.min(by1, y1) - math.max(by0, y0) + 1
-                if overlap >= (y1 - y0 + 1) * (1 - PANEL_LINE_FRAME_SLACK)
-                    and math.min(x0 - bx0, bx1 - x1)
-                        > b.w * PANEL_LINE_FRAME_MARGIN then
+                if by0 < y0 and by1 > y1
+                    and math.min(bx1, x1) >= math.max(bx0, x0)
+                    and math.min(y0 - by0, by1 - y1)
+                        > b.h * PANEL_LINE_FRAME_MARGIN then
                     return b
                 end
+            elseif bx0 < x0 and bx1 > x1
+                and math.min(by1, y1) >= math.max(by0, y0)
+                and math.min(x0 - bx0, bx1 - x1)
+                    > b.w * PANEL_LINE_FRAME_MARGIN then
+                return b
             end
         end
     end
