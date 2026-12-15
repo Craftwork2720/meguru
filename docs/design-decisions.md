@@ -116,7 +116,15 @@ correctly found number was dropped, while a caption line's cut at 92.3% sat 0.7%
 and was cropped. What is stable is the number's own baseline: of the chapter's 29 sampled pages,
 21 of the 22 bands that produce a crop sit on the same row — 1304.5 px, 0.966 of the height —
 and the 22nd, at 0.937, is that caption line. The history stores the band's bottom and allows
-2% of the page height; the caption is refused, the number under a short panel is not.
+2% of the page height; the caption is refused, the number under a short panel is not. The row
+holds across books: over 275 sampled pages of nine chapters (Vinland Saga, 20th Century Boys,
+Buddha, BECK, Dorohedoro, Blood-C, Jaco, GoGo Monster and chapter 172684), every accepted
+number's row stayed within 0.005 of its chapter's median except one printed "089" at 0.013,
+which the 2% allowance still takes, and no other page's verdict moved between the two rules.
+A pass over 181 pages of seven series whose numbers sit at the bottom of the page (#DRCL,
+Mr. Wallaby, The Color of the End, The Two of Them, Came the Mirror, Heterogenia Linguistico,
+Tokyo Revengers) cropped 106 numbers, rows within 0.008 of their chapter's median, and moved
+one verdict: a dust speck at a page edge, cropped before and refused now.
 
 **And both of the ported rules are the crop, not rows beside it.** They were two toggles of their
 own — "Page Number Crop" and "No crop on blank pages" — mirroring that plugin's rows one for one;
