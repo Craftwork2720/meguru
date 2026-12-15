@@ -546,9 +546,22 @@ disables this whole pass: a typographic cover's speed lines otherwise become str
 (16324-170619-p001 stays one panel with it). This pass runs only when no straight or
 sheared cut was found, so a page the cut already decomposes keeps its exact leaves. On
 chapter 171468 no page's count falls: p007 1→4, p008 2→3, p009 2→4, p027 1→2, p037 1→3, p039 2→4,
-p049 1→2, p053 1→3, p056 2→4, p058 1→3, p061 1→3, p070 1→2, p075 1→2, p111 2→3,
-p125 1→2 and p145 1→3 (p082, p086, p089, p091, p094 and p103 repeat the same pages later
-in the chapter). The reference pages of `docs/development.md` keep their six leaves.
+p048 1→3, p049 1→2, p053 1→3, p056 2→4, p058 1→3, p061 1→3, p070 1→2, p075 1→2,
+p111 2→3, p125 1→2 and p145 1→3 (p081, p082, p086, p089, p091, p094 and p103 repeat
+the same pages later in the chapter). The reference pages of `docs/development.md` keep
+their six leaves.
+
+**Solid ink bars at a page edge and between panels.** Before the cut, a full-height
+column bar or full-width row bar touching a page edge (two or more cells deep, every
+cell ink) is cleared from the map: it is the scan's black margin, and left in it keeps
+every row non-empty and connects every panel into one body. A full-span solid bar
+inside the page is a thick border (`thickRuns`): 4 to 20 rows or columns at
+`PANEL_THICK_LINE_SUPPORT` (0.97) of the region span, with at least one neighbour below
+`PANEL_LINE_SHARP` of the bar's peak so a black column of artwork is not one. Once a
+thick bar has cut a node, its descendants keep only the thick-bar pass: straight
+gutters (a white column inside an illustration), shear and thin lines are not tried
+there. On chapter 170156 p134 this gives 4 panels (top, middle, bottom-left,
+bottom-right), chapter 171468 p048/p081 1→3, and the edge bar is trimmed off p049/p082.
 
 Also not ported: the comic border-stroke plane (`segment_border_split`), off in 1.3's
 own defaults and for a good reason — at map resolution a shared border between two

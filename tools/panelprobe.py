@@ -79,6 +79,10 @@ PANEL_SHEAR_REFINE_EPS = 0.005
 PANEL_LINE_SUPPORT = 0.85
 PANEL_LINE_SHARP = 0.85
 PANEL_LINE_MAX_THICK = 6
+# A thick solid bar across the region is a border only at nearly full span.
+PANEL_THICK_LINE_MIN = 4
+PANEL_THICK_LINE_MAX = 20
+PANEL_THICK_LINE_SUPPORT = 0.97
 PANEL_LINE_LIGHT = 0.40
 PANEL_LINE_CHILD_INK = 0.06
 # A narrow strip stranded at the page edge is margin, not a panel.
@@ -328,6 +332,7 @@ class Ctx:
         self.vetoes = 0
         self.lines = 0
         self.disable_lines = False
+        self.thick_found = False
 
 
 def project(data, x0, y0, x1, y1, rows, cols):
@@ -455,6 +460,35 @@ def line_bands(projection, frm, to, span, support=None):
     return bands
 
 
+def thick_runs(projection, frm, to, span, support=None, min_thick=None, max_thick=None):
+    if support is None:
+        support = PANEL_THICK_LINE_SUPPORT
+    if min_thick is None:
+        min_thick = PANEL_THICK_LINE_MIN
+    if max_thick is None:
+        max_thick = PANEL_THICK_LINE_MAX
+    runs = []
+    i = frm
+    while i <= to:
+        if projection[i] >= span * support:
+            a = i
+            while i <= to and projection[i] >= span * support:
+                i += 1
+            b = i - 1
+            thick = b - a + 1
+            if min_thick <= thick <= max_thick:
+                lo = projection[a - 1] if a - 1 >= frm else 0
+                hi = projection[b + 1] if b + 1 <= to else 0
+                peak = min(projection[a], projection[b])
+                if min(lo, hi) < peak * PANEL_LINE_SHARP:
+                    total = sum(projection[a:b + 1])
+                    runs.append({"from": a, "to": b, "thick": thick,
+                                 "support": total / (thick * span)})
+        else:
+            i += 1
+    return runs
+
+
 def mean_in(projection, frm, to, span):
     if to < frm or span < 1:
         return 0.0
@@ -541,6 +575,33 @@ def edge_strip(ctx, axis, frm, to, left, top, right, bottom):
         if bottom == ctx.h - 1 and bottom - to <= ctx.h * PANEL_LINE_EDGE_STRIP:
             return True
     return False
+
+
+def strip_edge_bars(data):
+    h, w = data.shape
+    lw = 0
+    while lw < w and data[:, lw].all():
+        lw += 1
+    rw = 0
+    while rw < w and data[:, w - 1 - rw].all():
+        rw += 1
+    th = 0
+    while th < h and data[th, :].all():
+        th += 1
+    bh = 0
+    while bh < h and data[h - 1 - bh, :].all():
+        bh += 1
+    if lw >= 2 or rw >= 2 or th >= 2 or bh >= 2:
+        if lw:
+            data[:, :lw] = 0
+        if rw:
+            data[:, w - rw:] = 0
+        if th:
+            data[:th, :] = 0
+        if bh:
+            data[h - bh:, :] = 0
+        return lw, rw, th, bh
+    return None
 
 
 def page_has_hatching(data):
@@ -755,10 +816,13 @@ def cut(data, x0, y0, x1, y1, edges, depth, ctx, out):
     _t(depth, f"cut d{depth} region {x0},{y0}..{x1},{y1} trimmed {left},{top}..{right},{bottom}")
     if depth < PANEL_MAX_DEPTH:
         width, height = right - left + 1, bottom - top + 1
-        row = find_widest_gutter(ctx.rows, top, bottom, width,
-                                 ctx.ink_ratio, ctx.min_gutter)
-        col = find_widest_gutter(ctx.cols, left, right, height,
-                                 ctx.ink_ratio, ctx.min_gutter)
+        if ctx.thick_found:
+            row, col = (None, None, 0), (None, None, 0)
+        else:
+            row = find_widest_gutter(ctx.rows, top, bottom, width,
+                                     ctx.ink_ratio, ctx.min_gutter)
+            col = find_widest_gutter(ctx.cols, left, right, height,
+                                     ctx.ink_ratio, ctx.min_gutter)
         row_len, col_len = row[2], col[2]
         # A row of a panel's own drawing that happens to be empty across the region
         # is the one thing a projection cannot tell from a separator, so the bodies
@@ -791,7 +855,7 @@ def cut(data, x0, y0, x1, y1, edges, depth, ctx, out):
                 {"l": (col[1] + 1, 0.0), "r": er, "t": et, "bo": ebo}, depth + 1, ctx, out)
             return
         # A vetoed straight band still leaves the slant to be tried.
-        if not row_ok and not col_ok and depth <= (
+        if not row_ok and not col_ok and not ctx.thick_found and depth <= (
                 (0 if SHEAR_DEPTH == 'root' else PANEL_SHEAR_MAX_DEPTH)
                 ) and (min_in_range(ctx.cols, left, right) <= height * PANEL_SHEAR_TRIGGER
                        or min_in_range(ctx.rows, top, bottom) <= width * PANEL_SHEAR_TRIGGER):
@@ -851,6 +915,62 @@ def cut(data, x0, y0, x1, y1, edges, depth, ctx, out):
                         keep.append(b)
                 return keep
 
+            thick_row = None
+            for band in thick_runs(ctx.rows, top, bottom, width):
+                if blocked(ctx, left, right, band["from"], band["to"], "rows"):
+                    continue
+                if inside_frame(ctx, left, right, band["from"], band["to"], "rows"):
+                    continue
+                if edge_strip(ctx, "rows", band["from"], band["to"],
+                              left, top, right, bottom):
+                    continue
+                if not splittable(ctx, left, top, right, band["from"] - 1,
+                                  left, band["to"] + 1, right, bottom):
+                    continue
+                if min(mean_in(ctx.rows, top, band["from"] - 1, width),
+                       mean_in(ctx.rows, band["to"] + 1, bottom, width)) < PANEL_LINE_CHILD_INK:
+                    continue
+                if thick_row is None or band["support"] > thick_row["support"]:
+                    thick_row = band
+            thick_col = None
+            for band in thick_runs(ctx.cols, left, right, height):
+                if blocked(ctx, band["from"], band["to"], top, bottom, "cols"):
+                    continue
+                if inside_frame(ctx, band["from"], band["to"], top, bottom, "cols"):
+                    continue
+                if edge_strip(ctx, "cols", band["from"], band["to"],
+                              left, top, right, bottom):
+                    continue
+                if not splittable(ctx, left, top, band["from"] - 1, bottom,
+                                  band["to"] + 1, top, right, bottom):
+                    continue
+                if min(mean_in(ctx.cols, left, band["from"] - 1, height),
+                       mean_in(ctx.cols, band["to"] + 1, right, height)) < PANEL_LINE_CHILD_INK:
+                    continue
+                if thick_col is None or band["support"] > thick_col["support"]:
+                    thick_col = band
+            if thick_row or thick_col:
+                ctx.thick_found = True
+                if thick_row and (not thick_col or thick_row["support"] >= thick_col["support"]):
+                    ctx.lines += 1
+                    _t(depth, f"  thick rows {thick_row['from']}..{thick_row['to']}")
+                    cut(data, left, top, right, thick_row["from"] - 1,
+                        {"l": el, "r": er, "t": et, "bo": (thick_row["from"] - 1, 0.0)},
+                        depth + 1, ctx, out)
+                    cut(data, left, thick_row["to"] + 1, right, bottom,
+                        {"l": el, "r": er, "t": (thick_row["to"] + 1, 0.0), "bo": ebo},
+                        depth + 1, ctx, out)
+                    return
+                ctx.lines += 1
+                _t(depth, f"  thick cols {thick_col['from']}..{thick_col['to']}")
+                cut(data, left, top, thick_col["from"] - 1, bottom,
+                    {"l": el, "r": (thick_col["from"] - 1, 0.0), "t": et, "bo": ebo},
+                    depth + 1, ctx, out)
+                cut(data, thick_col["to"] + 1, top, right, bottom,
+                    {"l": (thick_col["to"] + 1, 0.0), "r": er, "t": et, "bo": ebo},
+                    depth + 1, ctx, out)
+                return
+
             line_row = None
             for band in hatch_keep(line_bands(ctx.rows, top, bottom, width)):
                 if blocked(ctx, left, right, band["from"], band["to"], "rows"):
@@ -893,7 +1013,8 @@ def cut(data, x0, y0, x1, y1, edges, depth, ctx, out):
                     continue
                 if line_col is None or band["support"] > line_col["support"]:
                     line_col = band
-            if line_row and (not line_col or line_row["support"] >= line_col["support"]):
+            if (not ctx.thick_found and line_row
+                    and (not line_col or line_row["support"] >= line_col["support"])):
                 ctx.lines += 1
                 _t(depth, f"  line rows {line_row['from']}..{line_row['to']}")
                 cut(data, left, top, right, line_row["from"] - 1,
@@ -903,7 +1024,7 @@ def cut(data, x0, y0, x1, y1, edges, depth, ctx, out):
                     {"l": el, "r": er, "t": (line_row["to"] + 1, 0.0), "bo": ebo},
                     depth + 1, ctx, out)
                 return
-            if line_col:
+            if not ctx.thick_found and line_col:
                 ctx.lines += 1
                 _t(depth, f"  line cols {line_col['from']}..{line_col['to']}")
                 cut(data, left, top, line_col["from"] - 1, bottom,
@@ -946,6 +1067,9 @@ def detect(path):
     ink = int(data.sum())
     print(f"native {native_w}x{native_h}  scan {sw}x{sh}  bg={bg}  "
           f"ink={ink} ({100.0*ink/(sw*sh):.1f}%)")
+    bars = strip_edge_bars(data)
+    if bars:
+        print(f"edge bars l={bars[0]} r={bars[1]} t={bars[2]} b={bars[3]}")
 
     ctx = Ctx(sw, sh)
     ctx.sliver_ink = int(ink * PANEL_SLIVER_INK_FRAC)

@@ -80,6 +80,10 @@ local PANEL_SHEAR_REFINE_EPS = 0.005
 local PANEL_LINE_SUPPORT = 0.85
 local PANEL_LINE_SHARP = 0.85
 local PANEL_LINE_MAX_THICK = 6
+-- A thick solid bar across the region is a border only at nearly full span.
+local PANEL_THICK_LINE_MIN = 4
+local PANEL_THICK_LINE_MAX = 20
+local PANEL_THICK_LINE_SUPPORT = 0.97
 local PANEL_LINE_LIGHT = 0.40
 local PANEL_LINE_CHILD_INK = 0.06
 -- A narrow strip stranded at the page edge is margin, not a panel.
@@ -773,6 +777,39 @@ local function lineBands(projection, from, to, span, support)
     return bands
 end
 
+local function thickRuns(projection, from, to, span)
+    local runs = {}
+    local i = from
+    while i <= to do
+        if projection[i] >= span * PANEL_THICK_LINE_SUPPORT then
+            local a = i
+            while i <= to and projection[i] >= span * PANEL_THICK_LINE_SUPPORT do
+                i = i + 1
+            end
+            local b = i - 1
+            local thick = b - a + 1
+            if thick >= PANEL_THICK_LINE_MIN and thick <= PANEL_THICK_LINE_MAX then
+                local lo = a - 1 >= from and projection[a - 1] or 0
+                local hi = b + 1 <= to and projection[b + 1] or 0
+                local peak = math.min(projection[a], projection[b])
+                if math.min(lo, hi) < peak * PANEL_LINE_SHARP then
+                    local total = 0
+                    for k = a, b do
+                        total = total + projection[k]
+                    end
+                    runs[#runs + 1] = {
+                        from = a, to = b, thick = thick,
+                        support = total / (thick * span),
+                    }
+                end
+            end
+        else
+            i = i + 1
+        end
+    end
+    return runs
+end
+
 local function meanIn(projection, from, to, span)
     if to < from or span < 1 then
         return 0
@@ -866,6 +903,68 @@ local function hatchKeep(bands)
     return keep
 end
 
+local function stripEdgeBars(map)
+    local data, width, height = map.data, map.w, map.h
+    local function colAll(x)
+        for y = 0, height - 1 do
+            if data[y * width + x] ~= 1 then
+                return false
+            end
+        end
+        return true
+    end
+    local function rowAll(y)
+        local base = y * width
+        for x = 0, width - 1 do
+            if data[base + x] ~= 1 then
+                return false
+            end
+        end
+        return true
+    end
+    local lw = 0
+    while lw < width and colAll(lw) do
+        lw = lw + 1
+    end
+    local rw = 0
+    while rw < width and colAll(width - 1 - rw) do
+        rw = rw + 1
+    end
+    local th = 0
+    while th < height and rowAll(th) do
+        th = th + 1
+    end
+    local bh = 0
+    while bh < height and rowAll(height - 1 - bh) do
+        bh = bh + 1
+    end
+    if lw < 2 and rw < 2 and th < 2 and bh < 2 then
+        return false
+    end
+    for y = 0, height - 1 do
+        local base = y * width
+        for x = 0, lw - 1 do
+            data[base + x] = 0
+        end
+        for x = width - rw, width - 1 do
+            data[base + x] = 0
+        end
+    end
+    for y = 0, th - 1 do
+        local base = y * width
+        for x = 0, width - 1 do
+            data[base + x] = 0
+        end
+    end
+    for y = height - bh, height - 1 do
+        local base = y * width
+        for x = 0, width - 1 do
+            data[base + x] = 0
+        end
+    end
+    return true
+end
+
 local function pageHasHatching(map)
     local rows = ffi.new("int32_t[?]", map.h)
     local cols = ffi.new("int32_t[?]", map.w)
@@ -949,10 +1048,14 @@ local function cut(map, x0, y0, x1, y1, edges, depth, ctx, out)
     if depth < PANEL_MAX_DEPTH then
         local width = right - left + 1
         local height = bottom - top + 1
-        local row_start, row_stop, row_length =
-            findWidestGutter(ctx.rows, top, bottom, width, ctx.ink_ratio, ctx.min_gutter)
-        local col_start, col_stop, col_length =
-            findWidestGutter(ctx.cols, left, right, height, ctx.ink_ratio, ctx.min_gutter)
+        local row_start, row_stop, row_length = nil, nil, 0
+        local col_start, col_stop, col_length = nil, nil, 0
+        if not ctx.thick_found then
+            row_start, row_stop, row_length =
+                findWidestGutter(ctx.rows, top, bottom, width, ctx.ink_ratio, ctx.min_gutter)
+            col_start, col_stop, col_length =
+                findWidestGutter(ctx.cols, left, right, height, ctx.ink_ratio, ctx.min_gutter)
+        end
 
         local row_hit = row_length > 0
             and blocked(ctx, left, right, row_start, row_stop, "rows")
@@ -979,7 +1082,7 @@ local function cut(map, x0, y0, x1, y1, edges, depth, ctx, out)
         end
 
         -- A vetoed straight band still leaves the slant to be tried.
-        if not row_ok and not col_ok
+        if not row_ok and not col_ok and not ctx.thick_found
             and depth <= PANEL_SHEAR_MAX_DEPTH
             and (minInRange(ctx.cols, left, right) <= height * PANEL_SHEAR_TRIGGER
                 or minInRange(ctx.rows, top, bottom) <= width * PANEL_SHEAR_TRIGGER) then
@@ -1022,6 +1125,57 @@ local function cut(map, x0, y0, x1, y1, edges, depth, ctx, out)
         if not row_ok and not col_ok and not ctx.disable_lines then
             -- The failed sheared search overwrote the shared projections.
             project(map, left, top, right, bottom, ctx.rows, ctx.cols)
+            local thick_row
+            for _, band in ipairs(thickRuns(ctx.rows, top, bottom, width)) do
+                if not blocked(ctx, left, right, band.from, band.to, "rows")
+                    and not insideFrame(ctx, left, right, band.from, band.to, "rows")
+                    and not edgeStrip(map, "rows", band.from, band.to,
+                        left, top, right, bottom)
+                    and splittable(ctx, left, top, right, band.from - 1,
+                        left, band.to + 1, right, bottom)
+                    and math.min(
+                        meanIn(ctx.rows, top, band.from - 1, width),
+                        meanIn(ctx.rows, band.to + 1, bottom, width))
+                        >= PANEL_LINE_CHILD_INK
+                    and (not thick_row or band.support > thick_row.support) then
+                    thick_row = band
+                end
+            end
+            local thick_col
+            for _, band in ipairs(thickRuns(ctx.cols, left, right, height)) do
+                if not blocked(ctx, band.from, band.to, top, bottom, "cols")
+                    and not insideFrame(ctx, band.from, band.to, top, bottom, "cols")
+                    and not edgeStrip(map, "cols", band.from, band.to,
+                        left, top, right, bottom)
+                    and splittable(ctx, left, top, band.from - 1, bottom,
+                        band.to + 1, top, right, bottom)
+                    and math.min(
+                        meanIn(ctx.cols, left, band.from - 1, height),
+                        meanIn(ctx.cols, band.to + 1, right, height))
+                        >= PANEL_LINE_CHILD_INK
+                    and (not thick_col or band.support > thick_col.support) then
+                    thick_col = band
+                end
+            end
+            if thick_row or thick_col then
+                ctx.thick_found = true
+                if thick_row and (not thick_col or thick_row.support >= thick_col.support) then
+                    cut(map, left, top, right, thick_row.from - 1,
+                        { l = el, r = er, t = et, bo = { a = thick_row.from - 1, b = 0 } },
+                        depth + 1, ctx, out)
+                    cut(map, left, thick_row.to + 1, right, bottom,
+                        { l = el, r = er, t = { a = thick_row.to + 1, b = 0 }, bo = ebo },
+                        depth + 1, ctx, out)
+                    return
+                end
+                cut(map, left, top, thick_col.from - 1, bottom,
+                    { l = el, r = { a = thick_col.from - 1, b = 0 }, t = et, bo = ebo },
+                    depth + 1, ctx, out)
+                cut(map, thick_col.to + 1, top, right, bottom,
+                    { l = { a = thick_col.to + 1, b = 0 }, r = er, t = et, bo = ebo },
+                    depth + 1, ctx, out)
+                return
+            end
             local line_row
             for _, band in ipairs(hatchKeep(lineBands(ctx.rows, top, bottom,
                     width, PANEL_LINE_SUPPORT))) do
@@ -1062,7 +1216,8 @@ local function cut(map, x0, y0, x1, y1, edges, depth, ctx, out)
                     line_col = band
                 end
             end
-            if line_row and (not line_col or line_row.support >= line_col.support) then
+            if not ctx.thick_found and line_row
+                and (not line_col or line_row.support >= line_col.support) then
                 cut(map, left, top, right, line_row.from - 1,
                     { l = el, r = er, t = et, bo = { a = line_row.from - 1, b = 0 } },
                     depth + 1, ctx, out)
@@ -1070,7 +1225,7 @@ local function cut(map, x0, y0, x1, y1, edges, depth, ctx, out)
                     { l = el, r = er, t = { a = line_row.to + 1, b = 0 }, bo = ebo },
                     depth + 1, ctx, out)
                 return
-            elseif line_col then
+            elseif not ctx.thick_found and line_col then
                 cut(map, left, top, line_col.from - 1, bottom,
                     { l = el, r = { a = line_col.from - 1, b = 0 }, t = et, bo = ebo },
                     depth + 1, ctx, out)
@@ -1123,6 +1278,7 @@ local function frameCells(map, x0, y0, x1, y1)
 end
 
 local function segment(map)
+    stripEdgeBars(map)
     local min_dimension = math.min(map.w, map.h)
     local ctx = {
         rows = ffi.new("int32_t[?]", map.h),
@@ -1135,6 +1291,7 @@ local function segment(map)
         sliver_ink = math.floor((map.ink or 0) * PANEL_SLIVER_INK_FRAC),
         shear_step = PANEL_SHEAR_STEP,
         slope_hint = nil,
+        thick_found = false,
         bodies = collectBodies(map),
     }
 
