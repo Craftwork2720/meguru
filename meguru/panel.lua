@@ -55,19 +55,41 @@ local PANEL_SHEAR_SLOPES = {
     0.120, -0.120,   -- 6.8
     0.135, -0.135,   -- 7.7
     0.150, -0.150,   -- 8.5
+    0.180, -0.180,   -- 10.2
+    0.210, -0.210,   -- 11.9
+    0.240, -0.240,   -- 13.5
+    0.270, -0.270,   -- 15.1
+    0.300, -0.300,   -- 16.7
 }
 local PANEL_SHEAR_MAX_DEPTH = 4
 local PANEL_SHEAR_TRIGGER = 0.35
 -- Only the slope's own axis may be stepped, or skipped lines read as gutters.
 local PANEL_SHEAR_STEP = 2
+local PANEL_SHEAR_STEEP_SLOPE = 0.150
+local PANEL_SHEAR_MIN_GUTTER = 2
 
 local PANEL_SHEAR_INK_RATIO = 0
 
 local PANEL_SHEAR_FIT_MIN_SAMPLES = 8
 local PANEL_SHEAR_FIT_MIN_FRAC = 0.25
 local PANEL_SHEAR_FIT_MAX_RESIDUAL = 2.5
-local PANEL_SHEAR_FIT_SLOPE_MAX = 0.165
-local PANEL_SHEAR_REFINE_EPS = 0.010
+local PANEL_SHEAR_FIT_SLOPE_MAX = 0.315
+local PANEL_SHEAR_REFINE_EPS = 0.005
+
+-- A drawn panel border is a thin ink band standing out of its neighbours.
+local PANEL_LINE_SUPPORT = 0.85
+local PANEL_LINE_MAX_THICK = 6
+local PANEL_LINE_LIGHT = 0.40
+local PANEL_LINE_CHILD_INK = 0.06
+-- A narrow strip stranded at the page edge is margin, not a panel.
+local PANEL_LINE_EDGE_STRIP = 0.10
+-- A line well inside a framed panel is artwork, not a border between panels.
+local PANEL_LINE_FRAME_SIDES = 3
+local PANEL_LINE_FRAME_MARGIN = 0.10
+local PANEL_LINE_FRAME_SLACK = 0.15
+local PANEL_HATCH_GAP = 18
+local PANEL_HATCH_LINE_SUPPORT = 0.80
+local PANEL_HATCH_BANDS = 6
 
 -- Both early exits use `>=` on a growing count, so neither can skip a line.
 local function hasWhiteSeparator(raster)
@@ -485,30 +507,49 @@ local function minInRange(projection, from, to)
     return smallest
 end
 
-local function trySlope(map, left, top, right, bottom, ctx, slope)
+local function trySlopes(map, left, top, right, bottom, ctx, slope)
     local width = right - left + 1
     local height = bottom - top + 1
     local step = ctx.shear_step
+    local out = {}
 
     projectColumnsSheared(map, left, top, right, bottom, slope, ctx.cols, step)
+    local ymid = math.floor((top + bottom) / 2)
     for _, gutter in ipairs(collectGutters(ctx.cols, left, right, height / step,
             PANEL_SHEAR_INK_RATIO, ctx.min_gutter)) do
         local split = math.floor((gutter.from + gutter.to) / 2)
         if split > left and split < right then
-            return "cols", split
+            local a = split + slope * (top - ymid)
+            local b = split + slope * (bottom - ymid)
+            if a >= left and a <= right and b >= left and b <= right then
+                out[#out + 1] = { axis = "cols", split = split, length = gutter.length }
+            end
         end
     end
 
     projectRowsSheared(map, left, top, right, bottom, slope, ctx.rows, step)
+    local xmid = math.floor((left + right) / 2)
     for _, gutter in ipairs(collectGutters(ctx.rows, top, bottom, width / step,
             PANEL_SHEAR_INK_RATIO, ctx.min_gutter)) do
         local split = math.floor((gutter.from + gutter.to) / 2)
         if split > top and split < bottom then
-            return "rows", split
+            local a = split + slope * (left - xmid)
+            local b = split + slope * (right - xmid)
+            if a >= top and a <= bottom and b >= top and b <= bottom then
+                out[#out + 1] = { axis = "rows", split = split, length = gutter.length }
+            end
         end
     end
 
-    return nil
+    return out
+end
+
+local function splittable(ctx, ax0, ay0, ax1, ay1, bx0, by0, bx1, by1)
+    local function fits(x0, y0, x1, y1)
+        local w, h = x1 - x0 + 1, y1 - y0 + 1
+        return w >= ctx.min_side and h >= ctx.min_side and w * h >= ctx.min_area
+    end
+    return fits(ax0, ay0, ax1, ay1) and fits(bx0, by0, bx1, by1)
 end
 
 local function refineShearedSplit(map, left, top, right, bottom, axis, split, slope)
@@ -589,42 +630,253 @@ local function refineShearedSplit(map, left, top, right, bottom, axis, split, sl
     return refined, b
 end
 
--- The last slope that worked is tried first: one page, one skew angle.
-local function findShearedSplit(map, left, top, right, bottom, ctx)
-    local function attempt(slope)
-        local axis, split = trySlope(map, left, top, right, bottom, ctx, slope)
-        if not axis then
-            return nil
+local function shearEdgeStrip(map, axis, split, left, top, right, bottom)
+    if axis == "cols" then
+        if left == 0 and split + 1 <= map.w * PANEL_LINE_EDGE_STRIP then
+            return true
         end
-        local refined, fitted = refineShearedSplit(map, left, top, right, bottom,
-            axis, split, slope)
-        if refined == false then
-            return "reject"
+        if right == map.w - 1 and right - split <= map.w * PANEL_LINE_EDGE_STRIP then
+            return true
         end
-        ctx.slope_hint = fitted or slope
-        return axis, refined or split
+    else
+        if top == 0 and split + 1 <= map.h * PANEL_LINE_EDGE_STRIP then
+            return true
+        end
+        if bottom == map.h - 1 and bottom - split <= map.h * PANEL_LINE_EDGE_STRIP then
+            return true
+        end
     end
-    if ctx.slope_hint then
-        local axis, split = attempt(ctx.slope_hint)
-        if axis == "reject" then
-            return nil
+    return false
+end
+
+local function edgeStrip(map, axis, from, to, left, top, right, bottom)
+    if axis == "cols" then
+        if left == 0 and from <= map.w * PANEL_LINE_EDGE_STRIP then
+            return true
         end
-        if axis then
-            return axis, split
+        if right == map.w - 1 and right - to <= map.w * PANEL_LINE_EDGE_STRIP then
+            return true
         end
+    else
+        if top == 0 and from <= map.h * PANEL_LINE_EDGE_STRIP then
+            return true
+        end
+        if bottom == map.h - 1 and bottom - to <= map.h * PANEL_LINE_EDGE_STRIP then
+            return true
+        end
+    end
+    return false
+end
+
+-- Score every viable slope before cutting: gutter, balance, then hint.
+local function findShearedSplit(map, left, top, right, bottom, ctx)
+    local original_hint = ctx.slope_hint
+    local best
+    local function better(length, balance, offset, best_c)
+        if not best_c then
+            return true
+        end
+        if length ~= best_c.length then
+            return length > best_c.length
+        end
+        if balance ~= best_c.balance then
+            return balance > best_c.balance
+        end
+        return offset > best_c.offset
+    end
+    local function evaluate(slope)
+        for _, cand in ipairs(trySlopes(map, left, top, right, bottom, ctx, slope)) do
+            local axis, split = cand.axis, cand.split
+            local ok
+            if cand.length < PANEL_SHEAR_MIN_GUTTER
+                and math.abs(slope) > PANEL_SHEAR_STEEP_SLOPE then
+                ok = false
+            elseif axis == "cols" then
+                ok = splittable(ctx, left, top, split, bottom,
+                    split + 1, top, right, bottom)
+            else
+                ok = splittable(ctx, left, top, right, split,
+                    left, split + 1, right, bottom)
+            end
+            if ok then
+                local refined, fitted = refineShearedSplit(map, left, top, right, bottom,
+                    axis, split, slope)
+                if refined ~= false then
+                    local usplit = refined or split
+                    local uslope = fitted or slope
+                    if not shearEdgeStrip(map, axis, usplit,
+                            left, top, right, bottom) then
+                        local balance
+                        if axis == "cols" then
+                            balance = math.min(usplit - left + 1, right - usplit)
+                        else
+                            balance = math.min(usplit - top + 1, bottom - usplit)
+                        end
+                        local hint = original_hint or uslope
+                        local offset = -math.abs(uslope - hint)
+                        if better(cand.length, balance, offset, best) then
+                            best = {
+                                axis = axis, split = usplit, slope = uslope,
+                                length = cand.length, balance = balance, offset = offset,
+                            }
+                        end
+                    end
+                end
+            end
+        end
+    end
+    if original_hint then
+        evaluate(original_hint)
     end
     for _, slope in ipairs(PANEL_SHEAR_SLOPES) do
-        if slope ~= ctx.slope_hint then
-            local axis, split = attempt(slope)
-            if axis == "reject" then
-                return nil
+        if slope ~= original_hint then
+            evaluate(slope)
+        end
+    end
+    if not best then
+        return nil
+    end
+    ctx.slope_hint = best.slope
+    return best.axis, best.split
+end
+
+local function lineBands(projection, from, to, span, support)
+    local bands = {}
+    local index = from + 1
+    while index < to do
+        if projection[index] >= span * support then
+            local a = index
+            while a - 1 >= from and projection[a - 1] >= span * support do
+                a = a - 1
             end
-            if axis then
-                return axis, split
+            local b = index
+            while b + 1 <= to and projection[b + 1] >= span * support do
+                b = b + 1
+            end
+            local thick = b - a + 1
+            if thick <= PANEL_LINE_MAX_THICK then
+                local lo = a - 1 >= from and projection[a - 1] or 0
+                local hi = b + 1 <= to and projection[b + 1] or 0
+                local sharp = (projection[a] + projection[b]) / 2
+                if math.max(lo, hi) < sharp * 0.75 then
+                    bands[#bands + 1] = {
+                        from = a, to = b, thick = thick,
+                        support = sharp / span,
+                    }
+                end
+            end
+            index = b + 1
+        else
+            index = index + 1
+        end
+    end
+    return bands
+end
+
+local function meanIn(projection, from, to, span)
+    if to < from or span < 1 then
+        return 0
+    end
+    local total = 0
+    for index = from, to do
+        total = total + projection[index]
+    end
+    return total / ((to - from + 1) * span)
+end
+
+local function backgroundBandOk(map, axis, pos, span0, span1, thick)
+    local best = 0
+    for side = -1, 1, 2 do
+        local start = pos + side * (math.floor(thick / 2) + 2)
+        local hits, total = 0, 0
+        if axis == "h" then
+            for y = math.max(0, start - 2), math.min(map.h - 1, start + 2) do
+                local base = y * map.w
+                for x = span0, span1 do
+                    if map.data[base + x] == 0 then
+                        hits = hits + 1
+                    end
+                    total = total + 1
+                end
+            end
+        else
+            for x = math.max(0, start - 2), math.min(map.w - 1, start + 2) do
+                for y = span0, span1 do
+                    if map.data[y * map.w + x] == 0 then
+                        hits = hits + 1
+                    end
+                    total = total + 1
+                end
+            end
+        end
+        local fraction = total > 0 and hits / total or 0
+        if fraction > best then
+            best = fraction
+        end
+    end
+    return best
+end
+
+local function insideFrame(ctx, x0, x1, y0, y1, axis)
+    for _, b in ipairs(ctx.bodies) do
+        if b.frame_sides >= PANEL_LINE_FRAME_SIDES then
+            local bx0, bx1 = b.x, b.x + b.w - 1
+            local by0, by1 = b.y, b.y + b.h - 1
+            if axis == "rows" then
+                if by0 < y0 and by1 > y1 then
+                    local overlap = math.min(bx1, x1) - math.max(bx0, x0) + 1
+                    if overlap >= (x1 - x0 + 1) * (1 - PANEL_LINE_FRAME_SLACK)
+                        and math.min(y0 - by0, by1 - y1)
+                            > b.h * PANEL_LINE_FRAME_MARGIN then
+                        return b
+                    end
+                end
+            elseif bx0 < x0 and bx1 > x1 then
+                local overlap = math.min(by1, y1) - math.max(by0, y0) + 1
+                if overlap >= (y1 - y0 + 1) * (1 - PANEL_LINE_FRAME_SLACK)
+                    and math.min(x0 - bx0, bx1 - x1)
+                        > b.w * PANEL_LINE_FRAME_MARGIN then
+                    return b
+                end
             end
         end
     end
     return nil
+end
+
+local function hatchKeep(bands)
+    local keep = {}
+    for _, b in ipairs(bands) do
+        local close = 0
+        for _, o in ipairs(bands) do
+            if o ~= b then
+                local gap
+                if o.from > b.to then
+                    gap = o.from - b.to - 1
+                elseif o.to < b.from then
+                    gap = b.from - o.to - 1
+                else
+                    gap = 0
+                end
+                if gap >= 0 and gap <= PANEL_HATCH_GAP then
+                    close = close + 1
+                end
+            end
+        end
+        if close < 2 then
+            keep[#keep + 1] = b
+        end
+    end
+    return keep
+end
+
+local function pageHasHatching(map)
+    local rows = ffi.new("int32_t[?]", map.h)
+    local cols = ffi.new("int32_t[?]", map.w)
+    project(map, 0, 0, map.w - 1, map.h - 1, rows, cols)
+    local count = #lineBands(rows, 0, map.h - 1, map.w, PANEL_HATCH_LINE_SUPPORT)
+        + #lineBands(cols, 0, map.w - 1, map.h, PANEL_HATCH_LINE_SUPPORT)
+    return count >= PANEL_HATCH_BANDS
 end
 
 local function emitLeaf(x0, y0, x1, y1, ink, ctx, out, edges)
@@ -698,7 +950,8 @@ local function cut(map, x0, y0, x1, y1, edges, depth, ctx, out)
             return
         end
 
-        if row_length == 0 and col_length == 0
+        -- A vetoed straight band still leaves the slant to be tried.
+        if not row_ok and not col_ok
             and depth <= PANEL_SHEAR_MAX_DEPTH
             and (minInRange(ctx.cols, left, right) <= height * PANEL_SHEAR_TRIGGER
                 or minInRange(ctx.rows, top, bottom) <= width * PANEL_SHEAR_TRIGGER) then
@@ -735,6 +988,68 @@ local function cut(map, x0, y0, x1, y1, edges, depth, ctx, out)
                     end
                     return
                 end
+            end
+        end
+
+        if not row_ok and not col_ok and not ctx.disable_lines then
+            -- The failed sheared search overwrote the shared projections.
+            project(map, left, top, right, bottom, ctx.rows, ctx.cols)
+            local line_row
+            for _, band in ipairs(hatchKeep(lineBands(ctx.rows, top, bottom,
+                    width, PANEL_LINE_SUPPORT))) do
+                if not blocked(ctx, left, right, band.from, band.to, "rows")
+                    and not insideFrame(ctx, left, right, band.from, band.to, "rows")
+                    and not edgeStrip(map, "rows", band.from, band.to,
+                        left, top, right, bottom)
+                    and splittable(ctx, left, top, right, band.from - 1,
+                        left, band.to + 1, right, bottom)
+                    and math.min(
+                        meanIn(ctx.rows, top, band.from - 1, width),
+                        meanIn(ctx.rows, band.to + 1, bottom, width))
+                        >= PANEL_LINE_CHILD_INK
+                    and backgroundBandOk(map, "h",
+                        math.floor((band.from + band.to) / 2),
+                        left, right, band.thick) >= PANEL_LINE_LIGHT
+                    and (not line_row or band.support > line_row.support) then
+                    line_row = band
+                end
+            end
+            local line_col
+            for _, band in ipairs(hatchKeep(lineBands(ctx.cols, left, right,
+                    height, PANEL_LINE_SUPPORT))) do
+                if not blocked(ctx, band.from, band.to, top, bottom, "cols")
+                    and not insideFrame(ctx, band.from, band.to, top, bottom, "cols")
+                    and not edgeStrip(map, "cols", band.from, band.to,
+                        left, top, right, bottom)
+                    and splittable(ctx, left, top, band.from - 1, bottom,
+                        band.to + 1, top, right, bottom)
+                    and math.min(
+                        meanIn(ctx.cols, left, band.from - 1, height),
+                        meanIn(ctx.cols, band.to + 1, right, height))
+                        >= PANEL_LINE_CHILD_INK
+                    and backgroundBandOk(map, "v",
+                        math.floor((band.from + band.to) / 2),
+                        top, bottom, band.thick) >= PANEL_LINE_LIGHT
+                    and (not line_col or band.support > line_col.support) then
+                    line_col = band
+                end
+            end
+            if line_row and (not line_col or line_row.support >= line_col.support) then
+                cut(map, left, top, right, line_row.from - 1,
+                    { l = el, r = er, t = et, bo = { a = line_row.from - 1, b = 0 } },
+                    depth + 1, ctx, out)
+                cut(map, left, line_row.to + 1, right, bottom,
+                    { l = el, r = er, t = { a = line_row.to + 1, b = 0 }, bo = ebo },
+                    depth + 1, ctx, out)
+                return
+            elseif line_col then
+                cut(map, left, top, line_col.from - 1, bottom,
+                    { l = el, r = { a = line_col.from - 1, b = 0 }, t = et, bo = ebo },
+                    depth + 1, ctx, out)
+                cut(map, line_col.to + 1, top, right, bottom,
+                    { l = { a = line_col.to + 1, b = 0 }, r = er, t = et, bo = ebo },
+                    depth + 1, ctx, out)
+                return
             end
         end
     end
@@ -776,6 +1091,7 @@ local function segment(map)
     }
 
     local cells = {}
+    ctx.disable_lines = pageHasHatching(map)
     cut(map, 0, 0, map.w - 1, map.h - 1,
         { l = { a = 0, b = 0 }, r = { a = map.w - 1, b = 0 },
           t = { a = 0, b = 0 }, bo = { a = map.h - 1, b = 0 } },

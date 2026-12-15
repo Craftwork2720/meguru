@@ -125,7 +125,7 @@ Part of the design record; [CLAUDE.md](../CLAUDE.md) is the map.
   empty (that page would come back as one panel rather than several); a page with an inset
   panel, which the containment rule would drop if it ever fires again; and a page whose
   tiles are tilted enough that the wedge a line cut gives up at a panel's corner is
-  visible — the one case no sample here contains, because it needs a slope past the 8
+  visible — the one case no sample here contains, because it needs a slope past the 16.7
   degrees the ladder reaches. Neither of the first two has been seen. The three constants
   are the first thing to look at if any of those shapes of page misbehaves.
 - **The crop's box can be smaller than the quadrilateral it holds, and nothing has been
@@ -154,6 +154,11 @@ Part of the design record; [CLAUDE.md](../CLAUDE.md) is the map.
   above). What is worth knowing is that the reported page is *not* one of those — it has
   clean empty gutters and the cut finds five of its six panels — so a reader who sees
   whole-page "panels" on those pages is looking at a different problem.
+- **Contents and credits pages are text rows, not panels, and nothing in the detector
+  knows that.** The cut splits them into text-strip leaves: chapter 171468 p002 returns
+  8 and p147 returns 9, both accepted. They are not manga panels; refusing them would
+  need a rule that tells printed text rows from panel boxes, which no sample here has
+  needed.
 - **Page numbers in these notes are the *URL's*, not the reader's, and they differ by
   one.** Kavita's `pageNumber=N` returns what the reader's own paging calls page N+1, so
   every `p32`/`p87`/`p100` in this file is the page a reader would call 33/88/101. The

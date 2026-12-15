@@ -59,19 +59,36 @@ PANEL_MAX_PANELS = 40
 PANEL_SHEAR_SLOPES = [0.015, -0.015, 0.030, -0.030, 0.045, -0.045,
                       0.060, -0.060, 0.075, -0.075, 0.090, -0.090,
                       0.105, -0.105, 0.120, -0.120, 0.135, -0.135,
-                      0.150, -0.150]
+                      0.150, -0.150, 0.180, -0.180, 0.210, -0.210,
+                      0.240, -0.240, 0.270, -0.270, 0.300, -0.300]
 PANEL_SHEAR_MAX_DEPTH = 4
 PANEL_SHEAR_TRIGGER = 0.35
 PANEL_SHEAR_STEP = 2
 PANEL_SHEAR_INK_RATIO = 0
+PANEL_SHEAR_STEEP_SLOPE = 0.150
+PANEL_SHEAR_MIN_GUTTER = 2
 # The line the ladder found is re-measured from the pixels; see meguru/panel.lua's
 # refineShearedSplit for the page that made this necessary and what each guard is
 # bracketed against.
 PANEL_SHEAR_FIT_MIN_SAMPLES = 8
 PANEL_SHEAR_FIT_MIN_FRAC = 0.25
 PANEL_SHEAR_FIT_MAX_RESIDUAL = 2.5
-PANEL_SHEAR_FIT_SLOPE_MAX = 0.165
-PANEL_SHEAR_REFINE_EPS = 0.010
+PANEL_SHEAR_FIT_SLOPE_MAX = 0.315
+PANEL_SHEAR_REFINE_EPS = 0.005
+# A drawn panel border is a thin ink band standing out of its neighbours.
+PANEL_LINE_SUPPORT = 0.85
+PANEL_LINE_MAX_THICK = 6
+PANEL_LINE_LIGHT = 0.40
+PANEL_LINE_CHILD_INK = 0.06
+# A narrow strip stranded at the page edge is margin, not a panel.
+PANEL_LINE_EDGE_STRIP = 0.10
+# A line well inside a framed panel is artwork, not a border between panels.
+PANEL_LINE_FRAME_SIDES = 3
+PANEL_LINE_FRAME_MARGIN = 0.10
+PANEL_LINE_FRAME_SLACK = 0.15
+PANEL_HATCH_GAP = 18
+PANEL_HATCH_LINE_SUPPORT = 0.80
+PANEL_HATCH_BANDS = 6
 # Disables the re-measurement, which is the parent commit's behaviour (see
 # `refine_sheared_split`). The default is the shipped behaviour.
 NOFIT = False
@@ -309,6 +326,8 @@ class Ctx:
         # took. Empty means no veto, which is the parent commit's behaviour.
         self.bodies = []
         self.vetoes = 0
+        self.lines = 0
+        self.disable_lines = False
 
 
 def project(data, x0, y0, x1, y1, rows, cols):
@@ -408,26 +427,163 @@ def min_in_range(proj, frm, to):
     return min(proj[frm:to + 1])
 
 
-def try_slope(data, left, top, right, bottom, ctx, slope):
-    """Mirrors meguru/panel.lua's trySlope: the cut is the middle of the empty
-    run the sheared projection found, not the band the run maps back to."""
+def line_bands(projection, frm, to, span, support=None):
+    """Thin ink bands standing out of their neighbours: drawn panel borders."""
+    if support is None:
+        support = PANEL_LINE_SUPPORT
+    bands = []
+    index = frm + 1
+    while index < to:
+        if projection[index] >= span * support:
+            a = index
+            while a - 1 >= frm and projection[a - 1] >= span * support:
+                a -= 1
+            b = index
+            while b + 1 <= to and projection[b + 1] >= span * support:
+                b += 1
+            thick = b - a + 1
+            if thick <= PANEL_LINE_MAX_THICK:
+                lo = projection[a - 1] if a - 1 >= frm else 0
+                hi = projection[b + 1] if b + 1 <= to else 0
+                sharp = (projection[a] + projection[b]) / 2
+                if max(lo, hi) < sharp * 0.75:
+                    bands.append({"from": a, "to": b, "thick": thick,
+                                  "support": sharp / span})
+            index = b + 1
+        else:
+            index += 1
+    return bands
+
+
+def mean_in(projection, frm, to, span):
+    if to < frm or span < 1:
+        return 0.0
+    return sum(projection[frm:to + 1]) / ((to - frm + 1) * span)
+
+
+def background_band_ok(data, axis, pos, span0, span1, thick):
+    """Best of the band's two sides: how much of it is paper."""
+    h, w = data.shape
+    best = 0.0
+    for side in (-1, 1):
+        start = pos + side * (thick // 2 + 2)
+        hits = total = 0
+        if axis == "h":
+            for y in range(max(0, start - 2), min(h - 1, start + 2) + 1):
+                for x in range(span0, span1 + 1):
+                    total += 1
+                    if not data[y][x]:
+                        hits += 1
+        else:
+            for x in range(max(0, start - 2), min(w - 1, start + 2) + 1):
+                for y in range(span0, span1 + 1):
+                    total += 1
+                    if not data[y][x]:
+                        hits += 1
+        if total:
+            best = max(best, hits / total)
+    return best
+
+
+def splittable(ctx, ax0, ay0, ax1, ay1, bx0, by0, bx1, by1):
+    def fits(x0, y0, x1, y1):
+        w, h = x1 - x0 + 1, y1 - y0 + 1
+        return w >= ctx.min_side and h >= ctx.min_side and w * h >= ctx.min_area
+    return fits(ax0, ay0, ax1, ay1) and fits(bx0, by0, bx1, by1)
+
+
+def shear_edge_strip(ctx, axis, split, left, top, right, bottom):
+    if axis == "cols":
+        if left == 0 and split + 1 <= ctx.w * PANEL_LINE_EDGE_STRIP:
+            return True
+        if right == ctx.w - 1 and right - split <= ctx.w * PANEL_LINE_EDGE_STRIP:
+            return True
+    else:
+        if top == 0 and split + 1 <= ctx.h * PANEL_LINE_EDGE_STRIP:
+            return True
+        if bottom == ctx.h - 1 and bottom - split <= ctx.h * PANEL_LINE_EDGE_STRIP:
+            return True
+    return False
+
+
+def inside_frame(ctx, x0, x1, y0, y1, axis):
+    for body in ctx.bodies:
+        if body["sides"] < PANEL_LINE_FRAME_SIDES:
+            continue
+        bx0, bx1 = body["x"], body["x"] + body["w"] - 1
+        by0, by1 = body["y"], body["y"] + body["h"] - 1
+        if axis == "rows":
+            if not (by0 < y0 and by1 > y1):
+                continue
+            overlap = min(bx1, x1) - max(bx0, x0) + 1
+            if overlap < (x1 - x0 + 1) * (1.0 - PANEL_LINE_FRAME_SLACK):
+                continue
+            if min(y0 - by0, by1 - y1) > body["h"] * PANEL_LINE_FRAME_MARGIN:
+                return body
+        else:
+            if not (bx0 < x0 and bx1 > x1):
+                continue
+            overlap = min(by1, y1) - max(by0, y0) + 1
+            if overlap < (y1 - y0 + 1) * (1.0 - PANEL_LINE_FRAME_SLACK):
+                continue
+            if min(x0 - bx0, bx1 - x1) > body["w"] * PANEL_LINE_FRAME_MARGIN:
+                return body
+    return None
+
+
+def edge_strip(ctx, axis, frm, to, left, top, right, bottom):
+    if axis == "cols":
+        if left == 0 and frm <= ctx.w * PANEL_LINE_EDGE_STRIP:
+            return True
+        if right == ctx.w - 1 and right - to <= ctx.w * PANEL_LINE_EDGE_STRIP:
+            return True
+    else:
+        if top == 0 and frm <= ctx.h * PANEL_LINE_EDGE_STRIP:
+            return True
+        if bottom == ctx.h - 1 and bottom - to <= ctx.h * PANEL_LINE_EDGE_STRIP:
+            return True
+    return False
+
+
+def page_has_hatching(data):
+    """Several sharp full-span strokes mean an illustration with speed lines."""
+    h, w = data.shape
+    rows = data.sum(axis=1).tolist()
+    cols = data.sum(axis=0).tolist()
+    count = (len(line_bands(rows, 0, h - 1, w, PANEL_HATCH_LINE_SUPPORT))
+             + len(line_bands(cols, 0, w - 1, h, PANEL_HATCH_LINE_SUPPORT)))
+    return count >= PANEL_HATCH_BANDS
+
+
+def try_slopes(data, left, top, right, bottom, ctx, slope):
+    """All viable sheared gutters for one slope: the split is the middle of
+    each empty run the sheared projection found."""
     width = right - left + 1
     height = bottom - top + 1
     step = ctx.shear_step
     ratio = ctx.ink_ratio if SHEAR_LOOSE else PANEL_SHEAR_INK_RATIO
+    out = []
     project_cols_sheared(data, left, top, right, bottom, slope, ctx.cols, step)
+    ymid = (top + bottom) // 2
     for g in collect_gutters(ctx.cols, left, right, height / step,
                              ratio, ctx.min_gutter):
         split = (g[0] + g[1]) // 2
-        if split > left and split < right:
-            return "cols", split
+        if left < split < right:
+            a = split + slope * (top - ymid)
+            b = split + slope * (bottom - ymid)
+            if left <= a <= right and left <= b <= right:
+                out.append(("cols", split, g[2]))
     project_rows_sheared(data, left, top, right, bottom, slope, ctx.rows, step)
+    xmid = (left + right) // 2
     for g in collect_gutters(ctx.rows, top, bottom, width / step,
                              ratio, ctx.min_gutter):
         split = (g[0] + g[1]) // 2
-        if split > top and split < bottom:
-            return "rows", split
-    return None
+        if top < split < bottom:
+            a = split + slope * (left - xmid)
+            b = split + slope * (right - xmid)
+            if top <= a <= bottom and top <= b <= bottom:
+                out.append(("rows", split, g[2]))
+    return out
 
 
 def refine_sheared_split(data, left, top, right, bottom, axis, split, slope):
@@ -487,35 +643,51 @@ def refine_sheared_split(data, left, top, right, bottom, axis, split, slope):
 
 
 def find_sheared_split(data, left, top, right, bottom, ctx):
-    def attempt(slope):
-        r = try_slope(data, left, top, right, bottom, ctx, slope)
-        if not r:
-            return None
-        axis, split = r
-        if NOFIT:
-            ctx.slope_hint = slope
-            return axis, split
-        refined, fitted = refine_sheared_split(data, left, top, right, bottom,
-                                               axis, split, slope)
-        if refined is False:
-            return "reject"
-        ctx.slope_hint = slope if fitted is None else fitted
-        return axis, split if refined is None else refined
-
-    if ctx.slope_hint is not None:
-        r = attempt(ctx.slope_hint)
-        if r == "reject":
-            return None
-        if r:
-            return r
-    for slope in PANEL_SHEAR_SLOPES:
-        if slope != ctx.slope_hint:
-            r = attempt(slope)
-            if r == "reject":
-                return None
-            if r:
-                return r
-    return None
+    """Score every viable sheared candidate, not the first the ladder meets."""
+    original_hint = ctx.slope_hint
+    slopes = []
+    if original_hint is not None:
+        slopes.append(original_hint)
+    slopes.extend(s for s in PANEL_SHEAR_SLOPES if s != original_hint)
+    best = None
+    for slope in slopes:
+        for axis, split, glen in try_slopes(data, left, top, right, bottom,
+                                            ctx, slope):
+            if glen < PANEL_SHEAR_MIN_GUTTER and abs(slope) > PANEL_SHEAR_STEEP_SLOPE:
+                continue
+            if axis == "cols":
+                ok = splittable(ctx, left, top, split, bottom,
+                                split + 1, top, right, bottom)
+            else:
+                ok = splittable(ctx, left, top, right, split,
+                                left, split + 1, right, bottom)
+            if not ok:
+                continue
+            if NOFIT:
+                refined, fitted = None, None
+            else:
+                refined, fitted = refine_sheared_split(data, left, top, right,
+                                                       bottom, axis, split, slope)
+            if refined is False:
+                continue
+            usplit = refined if refined is not None else split
+            uslope = fitted if fitted is not None else slope
+            if shear_edge_strip(ctx, axis, usplit, left, top, right, bottom):
+                continue
+            if axis == "cols":
+                a_len, b_len = usplit - left + 1, right - usplit
+            else:
+                a_len, b_len = usplit - top + 1, bottom - usplit
+            balance = min(a_len, b_len)
+            hint = original_hint if original_hint is not None else uslope
+            score = (glen, balance, -abs(uslope - hint))
+            if best is None or score > best[0]:
+                best = (score, axis, usplit, uslope)
+    if best is None:
+        return None
+    _, axis, split, slope = best
+    ctx.slope_hint = slope
+    return axis, split
 
 
 def emit_leaf(x0, y0, x1, y1, ink, ctx, out, edges):
@@ -594,10 +766,8 @@ def cut(data, x0, y0, x1, y1, edges, depth, ctx, out):
             cut(data, col[1] + 1, top, right, bottom,
                 {"l": (col[1] + 1, 0.0), "r": er, "t": et, "bo": ebo}, depth + 1, ctx, out)
             return
-        # A veto on either axis ends the decomposition here rather than turning to
-        # the slant: if an empty line ran through a detected panel, this region *is*
-        # that panel, and a sheared split of it is the same mistake at an angle.
-        if row_len == 0 and col_len == 0 and depth <= (
+        # A vetoed straight band still leaves the slant to be tried.
+        if not row_ok and not col_ok and depth <= (
                 (0 if SHEAR_DEPTH == 'root' else PANEL_SHEAR_MAX_DEPTH)
                 ) and (min_in_range(ctx.cols, left, right) <= height * PANEL_SHEAR_TRIGGER
                        or min_in_range(ctx.rows, top, bottom) <= width * PANEL_SHEAR_TRIGGER):
@@ -639,6 +809,86 @@ def cut(data, x0, y0, x1, y1, edges, depth, ctx, out):
                         cut(data, left, split + 1, right, bottom,
                             {"l": el, "r": er, "t": line, "bo": ebo}, depth + 1, ctx, out)
                     return
+        if not row_ok and not col_ok and not ctx.disable_lines:
+            # The failed sheared search overwrote the shared projections.
+            project(data, left, top, right, bottom, ctx.rows, ctx.cols)
+            def hatch_keep(bands):
+                keep = []
+                for b in bands:
+                    close = 0
+                    for o in bands:
+                        if o is b:
+                            continue
+                        gap = (o["from"] - b["to"] - 1 if o["from"] > b["to"]
+                               else (b["from"] - o["to"] - 1 if o["to"] < b["from"] else 0))
+                        if 0 <= gap <= PANEL_HATCH_GAP:
+                            close += 1
+                    if close < 2:
+                        keep.append(b)
+                return keep
+
+            line_row = None
+            for band in hatch_keep(line_bands(ctx.rows, top, bottom, width)):
+                if blocked(ctx, left, right, band["from"], band["to"], "rows"):
+                    continue
+                if inside_frame(ctx, left, right, band["from"], band["to"], "rows"):
+                    continue
+                if edge_strip(ctx, "rows", band["from"], band["to"],
+                              left, top, right, bottom):
+                    continue
+                if not splittable(ctx, left, top, right, band["from"] - 1,
+                                  left, band["to"] + 1, right, bottom):
+                    continue
+                if min(mean_in(ctx.rows, top, band["from"] - 1, width),
+                       mean_in(ctx.rows, band["to"] + 1, bottom, width)) < PANEL_LINE_CHILD_INK:
+                    continue
+                pos = (band["from"] + band["to"]) // 2
+                if background_band_ok(data, "h", pos, left, right,
+                                      band["thick"]) < PANEL_LINE_LIGHT:
+                    continue
+                if line_row is None or band["support"] > line_row["support"]:
+                    line_row = band
+            line_col = None
+            for band in hatch_keep(line_bands(ctx.cols, left, right, height)):
+                if blocked(ctx, band["from"], band["to"], top, bottom, "cols"):
+                    continue
+                if inside_frame(ctx, band["from"], band["to"], top, bottom, "cols"):
+                    continue
+                if edge_strip(ctx, "cols", band["from"], band["to"],
+                              left, top, right, bottom):
+                    continue
+                if not splittable(ctx, left, top, band["from"] - 1, bottom,
+                                  band["to"] + 1, top, right, bottom):
+                    continue
+                if min(mean_in(ctx.cols, left, band["from"] - 1, height),
+                       mean_in(ctx.cols, band["to"] + 1, right, height)) < PANEL_LINE_CHILD_INK:
+                    continue
+                pos = (band["from"] + band["to"]) // 2
+                if background_band_ok(data, "v", pos, top, bottom,
+                                      band["thick"]) < PANEL_LINE_LIGHT:
+                    continue
+                if line_col is None or band["support"] > line_col["support"]:
+                    line_col = band
+            if line_row and (not line_col or line_row["support"] >= line_col["support"]):
+                ctx.lines += 1
+                _t(depth, f"  line rows {line_row['from']}..{line_row['to']}")
+                cut(data, left, top, right, line_row["from"] - 1,
+                    {"l": el, "r": er, "t": et, "bo": (line_row["from"] - 1, 0.0)},
+                    depth + 1, ctx, out)
+                cut(data, left, line_row["to"] + 1, right, bottom,
+                    {"l": el, "r": er, "t": (line_row["to"] + 1, 0.0), "bo": ebo},
+                    depth + 1, ctx, out)
+                return
+            if line_col:
+                ctx.lines += 1
+                _t(depth, f"  line cols {line_col['from']}..{line_col['to']}")
+                cut(data, left, top, line_col["from"] - 1, bottom,
+                    {"l": el, "r": (line_col["from"] - 1, 0.0), "t": et, "bo": ebo},
+                    depth + 1, ctx, out)
+                cut(data, line_col["to"] + 1, top, right, bottom,
+                    {"l": (line_col["to"] + 1, 0.0), "r": er, "t": et, "bo": ebo},
+                    depth + 1, ctx, out)
+                return
     _t(depth, f"  EMIT {left},{top} {right-left+1}x{bottom-top+1} ink={region_ink}")
     emit_leaf(left, top, right, bottom, region_ink, ctx, out,
               {"l": el, "r": er, "t": et, "bo": ebo})
@@ -662,6 +912,7 @@ def detect(path):
 
     ctx = Ctx(sw, sh)
     ctx.sliver_ink = int(ink * PANEL_SLIVER_INK_FRAC)
+    ctx.disable_lines = page_has_hatching(data)
     print(f"min_side={ctx.min_side} min_area={ctx.min_area} "
           f"min_gutter={ctx.min_gutter} sliver_ink={ctx.sliver_ink}")
     bodies = [] if NOVETO else collect_bodies(data, PANEL_BODY_MIN_SIDE_FRAC,

@@ -295,7 +295,7 @@ divergence that produced a spurious panel got in.
 Two things complicate the cut, and both are ported. Panels are rarely drawn square,
 and a gutter tilted by two degrees leaves no column empty from top to bottom — enough
 to stop the straight cut dead. When no straight gutter exists and an axis already has
-a near-empty line, a ladder of slopes from under a degree to eight and a half either
+a near-empty line, a ladder of slopes from under a degree to sixteen and a half either
 way is tried instead and the projection is taken along the slanted line. **The split is then one line
 through the middle of the empty run that projection found** — a run of empty *lines*
 in the sheared projection is a run of empty *columns* through the region's own
@@ -306,8 +306,7 @@ neighbour on one side and gives one up on the other; which way round that falls
 depends on where on the page the reader is looking, and it is the price of the crop
 being axis-aligned.
 
-**And the ladder's slope is not the separator's angle — which is what a reader met.** The
-ladder takes the *first* slope whose sheared projection shows an empty run, and a slope
+**And the ladder's slope is not the separator's angle — which is what a reader met.** A slope
 shallower than the true one reads empty just as well whenever the trough is thick: the
 projection *is* the "is this line empty" test, so a wrong-angle line through a thick trough
 passes it. On the reported page (Kavita `chapterId=187445`, page 11 — a dark page whose
@@ -317,6 +316,19 @@ cut across their own border: measured with the real mask, the edge stood **31 px
 drawn border** at one end of the crop and the box clipped about **50 px** off the panel's
 corner. That is what "the masking is not parallel to the cut" means, and it is the ladder's
 arithmetic rather than the page's.
+
+So every slope is tried and its candidates are scored before one is cut: the longest empty
+run first, then the most balanced pair of children, then distance from the page's last
+slope; a candidate whose children fall below the panel floors is refused rather than peeled
+as a sliver. A slanted candidate also has to stay inside the region over the whole edge it
+crosses — a line that clips a corner leaves the region before its end, and the sheared
+projection counts the clipped cells as empty, so it reads as a gutter without being one.
+A steep slope (past 0.150) needs an empty run at least two projected lines thick, because
+a one-line gap in diagonal artwork at 0.30 splits a real panel (chapter 171468 p030) while
+a one-line gutter at −0.06 is real (p055). A split that would strand a child narrower
+than 10% of the page at the page edge is the margin, not a panel
+(`PANEL_LINE_EDGE_STRIP`), and the same rule refuses such a drawn line. The chosen line
+is then re-measured from the pixels as described below.
 
 So the line is now **measured from the pixels** once the ladder has found where the
 separator is (`refineShearedSplit`): across the region, the middle of the empty trough that
@@ -329,7 +341,7 @@ off.
 
 Four guards keep the measurement honest, and each is bracketed against a page rather than
 chosen: at least 8 lines and a quarter of the region's length; a residual ceiling of 2.5
-cells; a slope ceiling at the ladder's own reach; and a minimum change, below which the
+cells; a slope ceiling at the ladder's own reach; and a minimum change (0.005 in slope), below which the
 ladder's line is left exactly as it was — which is what keeps every page whose separators
 are straight out of this arithmetic. **The residual is the one that matters**: a trough
 whose centre *steps* — a paper page's tier gutter where a bubble pokes into it — fits a line
@@ -481,10 +493,10 @@ lifecycle is one more thing to keep in step.
 band it would cut on lies strictly inside a framed body's box on the cut axis *and* the
 body spans the region on the other — a band at the body's own edge is that body's frame,
 and cutting along a frame is what the cut is for. Refusing one candidate leaves the
-other axis to be tried; refusing both leaves the region emitted as **one leaf**, and the
-sheared search is not entered at all, because an empty line that ran through a detected
-panel is evidence that the region *is* that panel and a slanted split of it is the same
-mistake at an angle.
+other axis to be tried; when both axes fail, the slanted search and the drawn-border
+pass still run, and a sheared band is checked against the same bodies with the line it
+sweeps over the region, so a slanted cut through a framed panel is refused as well.
+When none finds a separator the region is emitted as **one leaf**.
 
 The page that proves the rule is drawn rather than found, and the arithmetic is why the
 control that already existed could not do it: **a row of the band carries the panel
@@ -510,6 +522,25 @@ other axis would have won anyway. The reason is that the cut on this chapter mos
 and merging is the one failure a veto cannot make worse. The rule is kept for the same
 reason the containment filter is kept — it guards an invariant this sample does not
 happen to exercise — and the drawn page above is the evidence that it lives.
+
+**A drawn border is a separator when it is a sharp thin ink band across the region.**
+`lineBands` takes projection peaks at `PANEL_LINE_SUPPORT` (0.85 of the region span) whose
+neighbours fall below 75% of the peak and whose thickness is at most `PANEL_LINE_MAX_THICK`
+(6); a cut is refused through a framed body or inside a framed body's interior (three or
+more straight sides, more than 10% of its size from the edges — a narration box or a wall
+line, not a panel border; `PANEL_LINE_FRAME_SIDES`, `PANEL_LINE_FRAME_MARGIN`,
+`PANEL_LINE_FRAME_SLACK`), needs both children above `PANEL_LINE_CHILD_INK` (6%) and the
+panel floors, needs at least one side to be paper (`PANEL_LINE_LIGHT`, 40%), and refuses
+a band that would strand a narrow strip at the page edge (`PANEL_LINE_EDGE_STRIP`, 10%).
+Parallel bands within `PANEL_HATCH_GAP` (18) are dropped when two or more repeat around
+one, and a page carrying `PANEL_HATCH_BANDS` (6) sharp full-span strokes at 0.80 support
+disables this whole pass: a typographic cover's speed lines otherwise become strip panels
+(16324-170619-p001 stays one panel with it). This pass runs only when no straight or
+sheared cut was found, so a page the cut already decomposes keeps its exact leaves. On
+chapter 171468 no page's count falls: p007 1→4, p009 2→4, p027 1→2, p037 1→3, p039 2→4,
+p049 1→2, p053 1→3, p056 2→4, p058 1→3, p061 1→3, p070 1→2, p075 1→2, p111 2→3 and
+p145 1→3 (p082, p086, p089, p091, p094 and p103 repeat the same pages later in the
+chapter). The reference pages of `docs/development.md` keep their six leaves.
 
 Also not ported: the comic border-stroke plane (`segment_border_split`), off in 1.3's
 own defaults and for a good reason — at map resolution a shared border between two
