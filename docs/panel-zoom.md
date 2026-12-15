@@ -265,6 +265,12 @@ now carries the four edges down the recursion and a leaf keeps them. A side the
 still sitting where the region's was was made by a split and keeps the split's
 line.
 
+A leaf whose edges include a slant is trimmed once more against those four planes
+before it is emitted (`tightBounds`): the rectangular cell inherited from a slanted
+split keeps a wedge of its sibling in a corner, and that sibling ink must not count
+as the leaf's own bounds. Without it a panel's right edge can run to the page margin
+on a sibling's corner ink and the preview shows the margin (170156 p34, panel 2).
+
 **A panel is a band of a page, and the cut finds it by slicing on the widest empty
 band.** The page is scaled to a 480-pixel *width* scan; the background is the
 **median luminance of the outer one-percent ring** — the median and not the mean,

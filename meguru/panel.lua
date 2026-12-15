@@ -875,6 +875,38 @@ local function pageHasHatching(map)
     return count >= PANEL_HATCH_BANDS
 end
 
+local function tightBounds(map, x0, y0, x1, y1, el, er, et, ebo)
+    local data, width = map.data, map.w
+    local nl, nr, nt, nb = x1, x0, y1, y0
+    local ink = 0
+    for y = y0, y1 do
+        local base = y * width
+        for x = x0, x1 do
+            if data[base + x] == 1
+                and x >= el.a + el.b * y and x <= er.a + er.b * y
+                and y >= et.a + et.b * x and y <= ebo.a + ebo.b * x then
+                ink = ink + 1
+                if x < nl then
+                    nl = x
+                end
+                if x > nr then
+                    nr = x
+                end
+                if y < nt then
+                    nt = y
+                end
+                if y > nb then
+                    nb = y
+                end
+            end
+        end
+    end
+    if ink == 0 then
+        return nil
+    end
+    return { nl, nt, nr, nb, ink }
+end
+
 local function emitLeaf(x0, y0, x1, y1, ink, ctx, out, edges)
     local w = x1 - x0 + 1
     local h = y1 - y0 + 1
@@ -1047,6 +1079,26 @@ local function cut(map, x0, y0, x1, y1, edges, depth, ctx, out)
                     depth + 1, ctx, out)
                 return
             end
+        end
+    end
+
+    if el.b ~= 0 or er.b ~= 0 or et.b ~= 0 or ebo.b ~= 0 then
+        local tight = tightBounds(map, left, top, right, bottom, el, er, et, ebo)
+        if tight then
+            local nl, nt, nr, nb, tink = tight[1], tight[2], tight[3], tight[4], tight[5]
+            if nl ~= left then
+                left, el = nl, { a = nl, b = 0 }
+            end
+            if nr ~= right then
+                right, er = nr, { a = nr, b = 0 }
+            end
+            if nt ~= top then
+                top, et = nt, { a = nt, b = 0 }
+            end
+            if nb ~= bottom then
+                bottom, ebo = nb, { a = nb, b = 0 }
+            end
+            region_ink = tink
         end
     end
 

@@ -688,6 +688,32 @@ def find_sheared_split(data, left, top, right, bottom, ctx):
     return axis, split
 
 
+def tight_bounds(data, x0, y0, x1, y1, el, er, et, ebo):
+    la, lb = el
+    ra, rb = er
+    ta, tb = et
+    ba, bb = ebo
+    nl, nr, nt, nb = x1, x0, y1, y0
+    ink = 0
+    for y in range(y0, y1 + 1):
+        row = data[y]
+        for x in range(x0, x1 + 1):
+            if (row[x] and x >= la + lb * y and x <= ra + rb * y
+                    and y >= ta + tb * x and y <= ba + bb * x):
+                ink += 1
+                if x < nl:
+                    nl = x
+                if x > nr:
+                    nr = x
+                if y < nt:
+                    nt = y
+                if y > nb:
+                    nb = y
+    if ink == 0:
+        return None
+    return nl, nt, nr, nb, ink
+
+
 def emit_leaf(x0, y0, x1, y1, ink, ctx, out, edges):
     w, h = x1 - x0 + 1, y1 - y0 + 1
     if w < ctx.min_side or h < ctx.min_side or w * h < ctx.min_area:
@@ -887,6 +913,19 @@ def cut(data, x0, y0, x1, y1, edges, depth, ctx, out):
                     {"l": (line_col["to"] + 1, 0.0), "r": er, "t": et, "bo": ebo},
                     depth + 1, ctx, out)
                 return
+    if any(abs(edge[1]) > 1e-9 for edge in (el, er, et, ebo)):
+        tight = tight_bounds(data, left, top, right, bottom, el, er, et, ebo)
+        if tight is not None:
+            nl, nt, nr, nb, tink = tight
+            if nl != left:
+                left, el = nl, (nl, 0.0)
+            if nr != right:
+                right, er = nr, (nr, 0.0)
+            if nt != top:
+                top, et = nt, (nt, 0.0)
+            if nb != bottom:
+                bottom, ebo = nb, (nb, 0.0)
+            region_ink = tink
     _t(depth, f"  EMIT {left},{top} {right-left+1}x{bottom-top+1} ink={region_ink}")
     emit_leaf(left, top, right, bottom, region_ink, ctx, out,
               {"l": el, "r": er, "t": et, "bo": ebo})
