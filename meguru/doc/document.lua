@@ -2326,7 +2326,7 @@ local function meguruMarginIsDark(bb, w, h, mid)
     return samples[math.max(1, math.floor(#samples * 0.5))] < mid
 end
 
--- Bottom-strip page-number analysis, ported with four documented deviations.
+-- Bottom-strip page-number analysis, ported with five documented deviations.
 local function meguruAnalyzeStrip(bb, y_start_override)
     local w, h = bb:getWidth(), bb:getHeight()
     if not w or not h or w < 20 or h < 40 then
@@ -2388,6 +2388,8 @@ local function meguruAnalyzeStrip(bb, y_start_override)
     local min_band_span = math.max(3, math.floor(w * 0.005))
     -- Scale-invariant, so a wide band stays wide at fallback zoom.
     local max_number_span = w * 0.12
+    -- A printed number sits above white page; ink at the edge is scan noise.
+    local min_bottom_margin = math.max(1, math.floor(h * 0.03))
 
     -- Skip the empty run at the very bottom of the page.
     local y = h - 1
@@ -2397,12 +2399,15 @@ local function meguruAnalyzeStrip(bb, y_start_override)
     if y < y_start then
         return 0, "no ink at the bottom"
     end
+    local bottom_blank = h - 1 - y
 
     -- Walk ink bands from the bottom up.
     local bands = {}
     local descr = {}
-    -- A too-wide band refuses the strip; panel_bottom marks an artwork stop.
-    local saw_wide_band = false
+    -- A wide band below the number refuses it; above it is kept by the cut.
+    local first_kind
+    local wide_above = false
+    local wide_below = false
     local panel_bottom
     while y >= y_start do
         local bottom = y
@@ -2430,7 +2435,7 @@ local function meguruAnalyzeStrip(bb, y_start_override)
         if b_span >= min_band_span then
             if panel_like then
                 local detail = "bands(" .. #descr .. ") " .. table.concat(descr, ", ")
-                if saw_wide_band then
+                if wide_below then
                     -- Text under artwork: nothing here a crop may discard.
                     return 0, "text in the bottom margin [" .. detail .. "]"
                 end
@@ -2443,9 +2448,21 @@ local function meguruAnalyzeStrip(bb, y_start_override)
             end
             if b_span > max_number_span then
                 -- Too wide for a number: page text, not furniture to cut.
-                saw_wide_band = true
+                if first_kind == nil then
+                    first_kind = "wide"
+                    wide_below = true
+                elseif first_kind == "narrow" and not wide_above then
+                    -- Above the number stack: the cut keeps this band.
+                    wide_above = true
+                end
             else
-                table.insert(bands, { top = top, bottom = bottom, row_ink = b_ink, span = b_span })
+                local keep = first_kind == nil or first_kind == "wide"
+                    or not wide_above
+                if keep then
+                    if first_kind == nil then first_kind = "narrow" end
+                    table.insert(bands,
+                        { top = top, bottom = bottom, row_ink = b_ink, span = b_span })
+                end
             end
         end
 
@@ -2458,18 +2475,19 @@ local function meguruAnalyzeStrip(bb, y_start_override)
     if #bands == 0 then
         return 0, "only noise bands [" .. detail .. "]", true
     end
-    if saw_wide_band then
+    if wide_below then
         -- Wide band: no crop and no fallback (the span is a page fraction).
         return 0, "text in the bottom margin [" .. detail .. "]"
     end
     local first = bands[1]
 
     -- One number often renders as a few digit bands with sub-gutter gaps.
+    local merge_gap = math.max(min_gutter_h, h * 0.02)
     local stack_top = first.top
     local prev_top = first.top
     for i = 2, #bands do
         local gap = prev_top - bands[i].bottom - 1
-        if gap <= math.max(min_gutter_h, h * 0.02) then
+        if gap <= merge_gap then
             stack_top = bands[i].top
             prev_top = bands[i].top
         else
@@ -2498,7 +2516,7 @@ local function meguruAnalyzeStrip(bb, y_start_override)
     local has_content = panel_bottom ~= nil
     if not has_content then
         for ry = y_start, math.max(y_start, yy) do
-            if ink[ry] > ink_threshold then
+            if inkAt(ry) > ink_threshold then
                 has_content = true
                 break
             end
@@ -2507,9 +2525,22 @@ local function meguruAnalyzeStrip(bb, y_start_override)
     if not has_content then
         return 0, "no content above the band [" .. fallback_detail .. "]"
     end
+    if bottom_blank < min_bottom_margin then
+        return 0, "number at the bottom edge [" .. fallback_detail .. "]"
+    end
+    if wide_above and gutter_len <= merge_gap then
+        -- Too close: the narrow band is a slice of the wide one, not a number.
+        return 0, "no gutter above the number [" .. fallback_detail .. "]"
+    end
 
     -- The artwork cut is its own bottom edge, returned unchanged.
-    local crop_y = panel_bottom or (stack_top - gutter_len)
+    local crop_y
+    if wide_above then
+        -- A wide band above the number stays on the page: cut at the stack.
+        crop_y = stack_top - gutter_len
+    else
+        crop_y = panel_bottom or (stack_top - gutter_len)
+    end
     local log_detail = string.format("crop_y=%d %s", crop_y, fallback_detail)
     -- Lowest band's bottom: the printed number's baseline, stable per book.
     return crop_y, log_detail, nil, first.bottom

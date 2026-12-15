@@ -52,9 +52,13 @@ line "THE DARK MAGI!!!" on the reader's page 29 — 28% of the page's width — 
 2.6% of the page's width, a big "128" 7%, even a wide footer "Page 128" only 10% — and both of those
 false positives were found by running a transcription of the analysis over 46 pages of that
 chapter, neither page having been looked at first. The bound is now `max_number_span` (12% of the
-width): a band wider than it is not a candidate, a strip holding one yields no crop at all, and the
-artwork branch finally runs the same short-band, clean-gutter and content-above tests the other
-branch always ran. **It is the port's second deliberate deviation** (the first is the ink's
+width): a band wider than it is not a candidate, and the artwork branch finally runs the same
+short-band, clean-gutter and content-above tests the other branch always ran. A wide band vetoes
+only when it lies below the number or is the lowest ink; a number that sits below a wide band — a
+caption line, a sound effect, a panel's ragged edge — still crops, just above the number, so the
+band stays on the page. The gap above the number must exceed the stack's own merge gap, or the
+narrow band is a slice of that wide shape (a character icon's lower arc beside a text line) and
+not a number. **It is the port's second deliberate deviation** (the first is the ink's
 polarity, above). The reference plugin still behaves as it did — that is its own to change — but
 it no longer decides this on a Meguru book: a plugin that patches the same seam is one version of
 this analysis *without* the bound, so its patch is taken back rather than yielded to
@@ -135,16 +139,27 @@ divider zoomed into a title, so offering those separately was offering the *symp
 preference. What it costs is a reader who had deliberately turned one off — they get it back, with
 the key still in their book's sidecar and nothing left to read it.
 
-**What the bound costs is a crop, never a page.** Every page that cropped before still crops, at the
-same place to the pixel: the artwork branch's cut is returned exactly as it was, and the tests added
-to it can only refuse. That was measured, not argued — the before and after cuts over 84 real pages
+**What the bound costs is a crop, never a page.** Every page that cropped a printed number still
+crops, at the same place to the pixel: the artwork branch's cut is returned exactly as it was, and
+the width tests can only refuse a wide lowest band. That was measured, not argued — the before and
+after cuts over 84 real pages
 (chapter 197622, Invincible #1, 20th Century Boys vol. 1) and seven drawn controls, with the shipped
 Lua's own `meguruAnalyzeStrip` run over every one of them beside the transcription and agreeing with
 it band for band (`lupa`; the device's 5.1 is not what it was loaded in, so the arithmetic is what
-this settles and the syntax is not). What stops cropping is a margin holding anything wider than a
-number: a caption line, a sound effect, a boxed title, a vertical column. The white number in a
+this settles and the syntax is not). What stops cropping is a margin whose lowest ink is wider than
+a number: a caption line, a sound effect, a boxed title, a vertical column. The white number in a
 black margin — the case the device checklist walks for the dark side — is 3% of the width and is
 untouched.
+
+**A number stands clear of the bottom edge, else the lowest band is scan noise.** A printed number
+is the lowest ink band with white page beneath it; ink that touches the bottom edge is paper
+texture, a decorative border or a scan border. A candidate band with less than 3% of the strip
+(0.45% of the page) of blank rows below it yields no crop. Over 1,020 Lua-probed pages of 100
+chapters (the earlier batches, chapter 172684 and volume 111763 in full, and 65 random series) the
+two rules moved seven verdicts: printed numbers cropped above a caption line or a ragged panel
+edge on chapter 172684's end page and volume 111763's pages 25 and 26, and four false crops of
+edge noise or a decorative border refused (chapter 172684's two paper-textured front pages, and
+two divider pages of *My New Wife's Fake Smile*). **It is the fifth documented deviation.**
 
 **The crop reads a border's luma, never its hue.** `lumaAt` is luminance, which is what the
 content predicate and the panel detector are calibrated on, so a frame whose colour differs from the
