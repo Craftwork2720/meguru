@@ -88,6 +88,7 @@ PANEL_LINE_SUPPORT = 0.85
 PANEL_LINE_SHARP = 0.85
 PANEL_LINE_MAX_THICK = 6
 PANEL_LINE_THIN_MAX = 2
+PANEL_LINE_VETO_SIDES = 2
 # A thick solid bar across the region is a border only at nearly full span.
 PANEL_THICK_LINE_MIN = 4
 PANEL_THICK_LINE_MAX = 20
@@ -304,7 +305,7 @@ def collect_bodies(data, min_side_frac, min_area):
     return bodies, small_ink, small_mask
 
 
-def blocked(ctx, x0, x1, y0, y1, axis):
+def blocked(ctx, x0, x1, y0, y1, axis, min_sides=None):
     """The body whose interior this band runs through, or None.
 
     `x0..x1` and `y0..y1` are the band's own extent in cells, inclusive, and `axis`
@@ -321,6 +322,8 @@ def blocked(ctx, x0, x1, y0, y1, axis):
     legitimate splits with it.
     """
     for body in ctx.bodies:
+        if min_sides is not None and body["sides"] < min_sides:
+            continue
         if axis == "rows":
             inside = body["y"] < y0 and body["y"] + body["h"] - 1 > y1
             spans = body["x"] <= x0 and body["x"] + body["w"] - 1 >= x1
@@ -1179,7 +1182,8 @@ def cut(data, x0, y0, x1, y1, edges, depth, ctx, out):
             for band in hatch_keep(line_bands(ctx.rows, top, bottom, width)):
                 if band["thick"] > PANEL_LINE_THIN_MAX:
                     continue
-                if blocked(ctx, left, right, band["from"], band["to"], "rows"):
+                if blocked(ctx, left, right, band["from"], band["to"], "rows",
+                           PANEL_LINE_VETO_SIDES):
                     continue
                 if inside_frame(ctx, left, right, band["from"], band["to"], "rows"):
                     continue
@@ -1202,7 +1206,8 @@ def cut(data, x0, y0, x1, y1, edges, depth, ctx, out):
             for band in hatch_keep(line_bands(ctx.cols, left, right, height)):
                 if band["thick"] > PANEL_LINE_THIN_MAX:
                     continue
-                if blocked(ctx, band["from"], band["to"], top, bottom, "cols"):
+                if blocked(ctx, band["from"], band["to"], top, bottom, "cols",
+                           PANEL_LINE_VETO_SIDES):
                     continue
                 if inside_frame(ctx, band["from"], band["to"], top, bottom, "cols"):
                     continue

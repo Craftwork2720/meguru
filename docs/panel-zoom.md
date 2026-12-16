@@ -517,6 +517,10 @@ and cutting along a frame is what the cut is for. Refusing one candidate leaves 
 other axis to be tried; when both axes fail, the slanted search and the drawn-border
 pass still run, and a sheared band is checked against the same bodies with the line it
 sweeps over the region, so a slanted cut through a framed panel is refused as well.
+The drawn-border pass requires `PANEL_LINE_VETO_SIDES` (2) straight sides before a
+body may veto it: a one-sided body is artwork touching a border, whose box can span the
+border line itself and block a real panel separator (p141's two stacked panels were
+merged by one), while two-sided bodies still veto an interior art line.
 When none finds a separator the region is emitted as **one leaf**.
 
 The page that proves the rule is drawn rather than found, and the arithmetic is why the

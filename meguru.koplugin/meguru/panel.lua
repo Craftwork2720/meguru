@@ -94,6 +94,8 @@ local PANEL_LINE_SHARP = 0.85
 local PANEL_LINE_MAX_THICK = 6
 -- Only a thin stroke is a drawn border; thicker runs are lettering or bars.
 local PANEL_LINE_THIN_MAX = 2
+-- A one-sided body is artwork touching a border; it must not veto a drawn line.
+local PANEL_LINE_VETO_SIDES = 2
 -- A thick solid bar across the region is a border only at nearly full span.
 local PANEL_THICK_LINE_MIN = 4
 local PANEL_THICK_LINE_MAX = 20
@@ -383,21 +385,23 @@ local function collectBodies(map)
     return bodies, small_ink, small_mask
 end
 
-local function blocked(ctx, x0, x1, y0, y1, axis)
+local function blocked(ctx, x0, x1, y0, y1, axis, min_sides)
     local bodies = ctx.bodies
     if not bodies then
         return nil
     end
     for i = 1, #bodies do
         local b = bodies[i]
-        if axis == "rows" then
-            if b.y < y0 and b.y + b.h - 1 > y1
-                and b.x <= x0 and b.x + b.w - 1 >= x1 then
+        if not min_sides or b.frame_sides >= min_sides then
+            if axis == "rows" then
+                if b.y < y0 and b.y + b.h - 1 > y1
+                    and b.x <= x0 and b.x + b.w - 1 >= x1 then
+                    return b
+                end
+            elseif b.x < x0 and b.x + b.w - 1 > x1
+                and b.y <= y0 and b.y + b.h - 1 >= y1 then
                 return b
             end
-        elseif b.x < x0 and b.x + b.w - 1 > x1
-            and b.y <= y0 and b.y + b.h - 1 >= y1 then
-            return b
         end
     end
     return nil
@@ -1414,7 +1418,8 @@ local function cut(map, x0, y0, x1, y1, edges, depth, ctx, out)
             for _, band in ipairs(hatchKeep(lineBands(ctx.rows, top, bottom,
                     width, PANEL_LINE_SUPPORT))) do
                 if band.thick <= PANEL_LINE_THIN_MAX
-                    and not blocked(ctx, left, right, band.from, band.to, "rows")
+                    and not blocked(ctx, left, right, band.from, band.to,
+                        "rows", PANEL_LINE_VETO_SIDES)
                     and not insideFrame(ctx, left, right, band.from, band.to, "rows")
                     and not edgeStrip(map, "rows", band.from, band.to,
                         left, top, right, bottom)
@@ -1435,7 +1440,8 @@ local function cut(map, x0, y0, x1, y1, edges, depth, ctx, out)
             for _, band in ipairs(hatchKeep(lineBands(ctx.cols, left, right,
                     height, PANEL_LINE_SUPPORT))) do
                 if band.thick <= PANEL_LINE_THIN_MAX
-                    and not blocked(ctx, band.from, band.to, top, bottom, "cols")
+                    and not blocked(ctx, band.from, band.to, top, bottom,
+                        "cols", PANEL_LINE_VETO_SIDES)
                     and not insideFrame(ctx, band.from, band.to, top, bottom, "cols")
                     and not edgeStrip(map, "cols", band.from, band.to,
                         left, top, right, bottom)
