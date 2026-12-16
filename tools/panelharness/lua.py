@@ -10,7 +10,7 @@ from pathlib import Path
 
 import numpy as np
 
-from common import atomic_write_json, load_json, page_id
+from common import atomic_write_json, page_id
 
 
 def _repo_root():

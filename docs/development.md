@@ -166,26 +166,27 @@ integer division or bitwise operators under 5.1.
 ### Panel harness
 
 `tools/panelharness/` runs `meguru/panel.lua` through LuaJIT outside KOReader
-(stubbing `ui/renderimage` and `meguru/doc/image`) and compares the result with a
-YOLO ONNX reference model. YOLO is a helper for finding suspicious pages, not
-ground truth; overlays are for eye review. Install Python dependencies
-(`tools/panelharness/requirements.txt`) in the interpreter used for YOLO and pass
-`--model PATH` (or `PANEL_YOLO_MODEL`). `lua` needs no onnxruntime; LuaJIT is taken
-from `--luajit`, `LUAJIT`, PATH, or WSL `/usr/lib/koreader/luajit`.
+(stubbing `ui/renderimage` and `meguru/doc/image`) and diffs two Lua result
+directories. Install Python dependencies (`tools/panelharness/requirements.txt`)
+in the interpreter used for the harness; LuaJIT is taken from `--luajit`, `LUAJIT`,
+PATH, or WSL `/usr/lib/koreader/luajit`.
 
 ```sh
-python tools/panelharness/run.py all --model panel.onnx --sets sets.json --out out
 python tools/panelharness/run.py lua --input pages_folder --out out/lua
-python tools/panelharness/run.py yolo --model panel.onnx --input pages.txt --out out/yolo
-python tools/panelharness/run.py compare --lua out/lua --yolo out/yolo --sets sets.json --out out
+python tools/panelharness/run.py lua --sets sets.json --out out/lua_before
+# edit meguru/panel.lua, then:
+python tools/panelharness/run.py lua --sets sets.json --out out/lua
+python tools/panelharness/run.py diff --baseline out/lua_before --current out/lua --sets sets.json --out out/diff
 ```
 
 A sets file maps `golden`, `regression`, `tuning` and `holdout` to folders, image
 files or `.txt`/`.json` page lists; `--set name=path[,path]` does the same from the
-command line. YOLO results are cached by image hash, model fingerprint and parameters
-under `~/.cache/meguru-panelharness` (override `--cache`). `compare` writes
-`report.json`, `report.txt` and `overlays/` (Lua red, YOLO blue) with IoU matching
-(`--iou-threshold`, default 0.5), per-page/set/global F1 and worst pages.
+command line. A reported page goes into `tuning` until fixed, then into `golden`;
+`regression` and `holdout` guard against unrelated changes. `diff` compares two Lua
+result directories (baseline red `O`, current blue `N`), lists every page whose
+boxes, `accepted` or `reason` changed, matches panels by IoU (`--iou-threshold`,
+default 0.5) and writes overlay PNGs for changed pages (`--png changed|all|none`,
+`--limit` caps the text list while `report.json` keeps all pages).
 
 ### Verifying on the device
 

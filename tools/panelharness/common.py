@@ -9,30 +9,9 @@ from pathlib import Path
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".bmp"}
 
 
-def cache_root():
-    override = os.environ.get("PANELHARNESS_CACHE")
-    if override:
-        return Path(override)
-    return Path.home() / ".cache" / "meguru-panelharness"
-
-
 def page_id(path):
     raw = str(Path(path).resolve()).lower() if os.name == "nt" else str(Path(path).resolve())
     return hashlib.sha1(raw.encode("utf-8")).hexdigest()[:12]
-
-
-def file_sha256(path):
-    digest = hashlib.sha256()
-    with open(path, "rb") as fh:
-        for chunk in iter(lambda: fh.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
-
-
-def model_fingerprint(model_path):
-    p = Path(model_path).resolve()
-    st = p.stat()
-    return "%s|%d|%d" % (str(p), st.st_size, st.st_mtime_ns)
 
 
 def atomic_write_json(path, data):
