@@ -174,7 +174,8 @@ white gutter is trimmed and faint antialias or a bubble line above the panel bor
 kept. Measured on chapter 185471 page 55 and chapter 168770 page 61, the two logos
 pass and crop at native y=167 and y=159; the rule matched nothing else over 520 local
 corpus pages, and ordinary top-margin text has neither the arrows nor the three text
-lines and is left alone.
+lines and is left alone. It reads the already-decoded native buffer when its size
+matches the page, so a page without the marker pays one short row scan, not a render.
 
 **The crop reads a border's luma, never its hue.** `lumaAt` is luminance, which is what the
 content predicate and the panel detector are calibrated on, so a frame whose colour differs from the

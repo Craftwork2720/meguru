@@ -2571,8 +2571,9 @@ local function meguruAnalyzeStrip(bb, y_start_override)
 end
 
 -- Top-strip directional marker analysis; returns the first content row, or 0.
-local function meguruAnalyzeTopStrip(bb, page_h)
-    local w, h = bb:getWidth(), bb:getHeight()
+local function meguruAnalyzeTopStrip(bb, page_h, limit_h)
+    local w, native_h = bb:getWidth(), bb:getHeight()
+    local h = limit_h and math.min(native_h, limit_h) or native_h
     if not w or not h or w < 20 or h < 40 or not page_h or page_h < 40 then
         return 0, "tiny page"
     end
@@ -2978,14 +2979,24 @@ function MeguruDocument:_meguruTopStrip(pageno)
         return 0
     end
     local strip_h_nat = math.max(1, math.floor(page_size.h * 0.20))
-    local bb = self:_meguruAnalysisBB(pageno, 0, 0,
-        page_size.w, strip_h_nat, 1.0)
+    local item = self.native and self.native[pageno]
+    local bb = item and item.bb
+    local owned = false
+    if not (bb and item.bb_free ~= true
+        and bb:getWidth() == page_size.w and bb:getHeight() == page_size.h) then
+        bb = self:_meguruAnalysisBB(pageno, 0, 0,
+            page_size.w, strip_h_nat, 1.0)
+        owned = true
+    end
     if not bb then
         logger.dbg("Meguru: page", pageno, "no top marker [render returned no tile]")
         return 0
     end
-    local ok, rel_y, detail = pcall(meguruAnalyzeTopStrip, bb, page_size.h)
-    bb:free()
+    local ok, rel_y, detail =
+        pcall(meguruAnalyzeTopStrip, bb, page_size.h, strip_h_nat)
+    if owned then
+        bb:free()
+    end
     if not ok or type(rel_y) ~= "number" then
         logger.dbg("Meguru: page", pageno, "no top marker [analysis error]")
         return 0
