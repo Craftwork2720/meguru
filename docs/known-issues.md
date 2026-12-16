@@ -154,11 +154,13 @@ Part of the design record; [CLAUDE.md](../CLAUDE.md) is the map.
   above). What is worth knowing is that the reported page is *not* one of those — it has
   clean empty gutters and the cut finds five of its six panels — so a reader who sees
   whole-page "panels" on those pages is looking at a different problem.
-- **Contents and credits pages are text rows, not panels, and nothing in the detector
-  knows that.** The cut splits them into text-strip leaves: chapter 171468 p002 returns
-  8 and p147 returns 9, both accepted. They are not manga panels; refusing them would
-  need a rule that tells printed text rows from panel boxes, which no sample here has
-  needed.
+- **Contents and credits pages are text rows, not panels, and the detector keeps them
+  whole.** `collectBodies` sums the cells in ink components smaller than
+  `PANEL_TEXT_COMPONENT_FRAC` (0.3% of page cells); when they hold at least
+  `PANEL_TEXT_INK_FRAC` (40%) of the page's ink, `segment` emits one full-page leaf
+  instead of cutting text rows: chapter 171468 p002 and p147 return 1, and chapter
+  170157 p200 returns 1. Panel pages stay below that ratio in the corpus (closest are
+  p072/p141 at 31%).
 - **Page numbers in these notes are the *URL's*, not the reader's, and they differ by
   one.** Kavita's `pageNumber=N` returns what the reader's own paging calls page N+1, so
   every `p32`/`p87`/`p100` in this file is the page a reader would call 33/88/101. The

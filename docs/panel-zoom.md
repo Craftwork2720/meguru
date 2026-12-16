@@ -401,6 +401,12 @@ middle one carrying the bottom of the upper panel and a strip of the lower. Requ
 sheared line to be **empty** — the same standard the straight cut is named for — gives
 two panels, and on a sample of two dozen pages it changes nothing else.
 
+A sheared cut must also leave ink on both sides: after the line is chosen,
+`projectRowsSheared`/`projectColumnsSheared` are run at its slope and each child's mean
+ink must reach `PANEL_SHEAR_CHILD_INK` (6%). A full-page illustration with radial speed
+lines can otherwise show an empty diagonal line through its white background and split
+off a nearly blank strip (chapter 170157 p199 stays one panel).
+
 **A second rule guarded the band's other symptom, and it is now inert.**
 `segment` drops **a leaf contained entirely in another leaf**, on the map's cells before
 the conversion to native, where the comparison is exact. It was written for what the band
@@ -537,6 +543,14 @@ the region (within 8 cells) crosses the whole empty band and ink covers at least
 the region height; a real stacked gutter has the side frame interrupted at the band
 (chapter 197615 p138's tall right panel stays whole, and chapter 171468 and random counts
 are unchanged).
+
+**A page made mostly of small ink components is text, not panels.** `collectBodies`
+already walks every ink component; it also sums the cells of components under
+`PANEL_TEXT_COMPONENT_FRAC` (0.3% of page cells). When that sum reaches
+`PANEL_TEXT_INK_FRAC` (40%) of the page's ink, `segment` skips the cut and emits one
+full-page leaf, so credits and contents pages stay whole instead of being split at letter
+and line gaps (chapter 170157 p200 and chapter 171468 p002/p147 return 1; real panel
+pages stay below 31% in the corpus).
 
 **A drawn border is a separator when it is a sharp thin ink band across the region.**
 `lineBands` takes projection peaks at `PANEL_LINE_SUPPORT` (0.85 of the region span) whose

@@ -75,6 +75,10 @@ local PANEL_SHEAR_FIT_MIN_FRAC = 0.25
 local PANEL_SHEAR_FIT_MAX_RESIDUAL = 2.5
 local PANEL_SHEAR_FIT_SLOPE_MAX = 0.315
 local PANEL_SHEAR_REFINE_EPS = 0.005
+local PANEL_SHEAR_CHILD_INK = 0.06
+-- A page mostly made of small ink components is text, not a panel grid.
+local PANEL_TEXT_COMPONENT_FRAC = 0.003
+local PANEL_TEXT_INK_FRAC = 0.40
 
 -- A drawn panel border is a thin ink band standing out of its neighbours.
 local PANEL_LINE_SUPPORT = 0.85
@@ -307,6 +311,8 @@ local function collectBodies(map)
     }
 
     local bodies = {}
+    local small_ink = 0
+    local small_cutoff = width * height * PANEL_TEXT_COMPONENT_FRAC
     for index = 0, width * height - 1 do
         if data[index] == 1 and seen[index] == 0 then
             local head, tail = 0, 1
@@ -341,6 +347,9 @@ local function collectBodies(map)
                     end
                 end
             end
+            if tail < small_cutoff then
+                small_ink = small_ink + tail
+            end
             local w, h = right - left + 1, bottom - top + 1
             if w >= width * PANEL_BODY_MIN_SIDE_FRAC
                 and h >= height * PANEL_BODY_MIN_SIDE_FRAC
@@ -353,7 +362,7 @@ local function collectBodies(map)
             end
         end
     end
-    return bodies
+    return bodies, small_ink
 end
 
 local function blocked(ctx, x0, x1, y0, y1, axis)
@@ -1194,6 +1203,28 @@ local function cut(map, x0, y0, x1, y1, edges, depth, ctx, out)
             local axis, split = findShearedSplit(map, left, top, right, bottom, ctx)
             if axis then
                 local slope = ctx.slope_hint
+                local child_ink
+                if axis == "rows" then
+                    projectRowsSheared(map, left, top, right, bottom, slope,
+                        ctx.rows, ctx.shear_step)
+                    local span = (right - left + 1) / ctx.shear_step
+                    child_ink = math.min(
+                        meanIn(ctx.rows, top, split - 1, span),
+                        meanIn(ctx.rows, split + 1, bottom, span))
+                else
+                    projectColumnsSheared(map, left, top, right, bottom, slope,
+                        ctx.cols, ctx.shear_step)
+                    local span = (bottom - top + 1) / ctx.shear_step
+                    child_ink = math.min(
+                        meanIn(ctx.cols, left, split - 1, span),
+                        meanIn(ctx.cols, split + 1, right, span))
+                end
+                if child_ink < PANEL_SHEAR_CHILD_INK then
+                    axis = nil
+                end
+            end
+            if axis then
+                local slope = ctx.slope_hint
                 local bx0, bx1, by0, by1, mid, line
                 if axis == "cols" then
                     mid = math.floor((top + bottom) / 2)
@@ -1385,6 +1416,8 @@ end
 local function segment(map)
     stripEdgeBars(map)
     local min_dimension = math.min(map.w, map.h)
+    local bodies, small_ink = collectBodies(map)
+    local text_page = map.ink > 0 and small_ink >= map.ink * PANEL_TEXT_INK_FRAC
     local ctx = {
         rows = ffi.new("int32_t[?]", map.h),
         cols = ffi.new("int32_t[?]", map.w),
@@ -1397,15 +1430,21 @@ local function segment(map)
         shear_step = PANEL_SHEAR_STEP,
         slope_hint = nil,
         thick_found = false,
-        bodies = collectBodies(map),
+        bodies = bodies,
     }
 
     local cells = {}
     ctx.disable_lines = pageHasHatching(map)
-    cut(map, 0, 0, map.w - 1, map.h - 1,
-        { l = { a = 0, b = 0 }, r = { a = map.w - 1, b = 0 },
-          t = { a = 0, b = 0 }, bo = { a = map.h - 1, b = 0 } },
-        0, ctx, cells)
+    if text_page then
+        emitLeaf(0, 0, map.w - 1, map.h - 1, map.ink, ctx, cells,
+            { l = { a = 0, b = 0 }, r = { a = map.w - 1, b = 0 },
+              t = { a = 0, b = 0 }, bo = { a = map.h - 1, b = 0 } })
+    else
+        cut(map, 0, 0, map.w - 1, map.h - 1,
+            { l = { a = 0, b = 0 }, r = { a = map.w - 1, b = 0 },
+              t = { a = 0, b = 0 }, bo = { a = map.h - 1, b = 0 } },
+            0, ctx, cells)
+    end
 
     local kept = {}
     for i, cell in ipairs(cells) do

@@ -75,6 +75,10 @@ PANEL_SHEAR_FIT_MIN_FRAC = 0.25
 PANEL_SHEAR_FIT_MAX_RESIDUAL = 2.5
 PANEL_SHEAR_FIT_SLOPE_MAX = 0.315
 PANEL_SHEAR_REFINE_EPS = 0.005
+PANEL_SHEAR_CHILD_INK = 0.06
+# A page mostly made of small ink components is text, not a panel grid.
+PANEL_TEXT_COMPONENT_FRAC = 0.003
+PANEL_TEXT_INK_FRAC = 0.40
 # A drawn panel border is a thin ink band standing out of its neighbours.
 PANEL_LINE_SUPPORT = 0.85
 PANEL_LINE_SHARP = 0.85
@@ -248,6 +252,8 @@ def collect_bodies(data, min_side_frac, min_area):
     queue = [0] * max(1, int(flat.sum()))
     tolerance = max(1, min(w, h) * PANEL_BODY_FRAME_TOL_FRAC)
     bodies = []
+    small_ink = 0
+    small_cutoff = w * h * PANEL_TEXT_COMPONENT_FRAC
     for index in range(w * h):
         if flat[index] == 0 or seen[index]:
             continue
@@ -275,6 +281,8 @@ def collect_bodies(data, min_side_frac, min_area):
                         seen[neighbour] = 1
                         queue[tail] = neighbour
                         tail += 1
+        if tail < small_cutoff:
+            small_ink += tail
         bw, bh = right - left + 1, bottom - top + 1
         if bw < w * min_side_frac or bh < h * min_side_frac or bw * bh < min_area:
             continue
@@ -283,7 +291,7 @@ def collect_bodies(data, min_side_frac, min_area):
         bodies.append({"x": left, "y": top, "w": bw, "h": bh,
                        "sides": frame_sides(ys, xs, w, h,
                                             (left, top, bw, bh), tolerance)})
-    return bodies
+    return bodies, small_ink
 
 
 def blocked(ctx, x0, x1, y0, y1, axis):
@@ -949,6 +957,25 @@ def cut(data, x0, y0, x1, y1, edges, depth, ctx, out):
             if r:
                 axis, split = r
                 slope = ctx.slope_hint
+                if axis == "rows":
+                    project_rows_sheared(data, left, top, right, bottom, slope,
+                                         ctx.rows, ctx.shear_step)
+                    span = (right - left + 1) / ctx.shear_step
+                    child_ink = min(
+                        mean_in(ctx.rows, top, split - 1, span),
+                        mean_in(ctx.rows, split + 1, bottom, span))
+                else:
+                    project_cols_sheared(data, left, top, right, bottom, slope,
+                                         ctx.cols, ctx.shear_step)
+                    span = (bottom - top + 1) / ctx.shear_step
+                    child_ink = min(
+                        mean_in(ctx.cols, left, split - 1, span),
+                        mean_in(ctx.cols, split + 1, right, span))
+                if child_ink < PANEL_SHEAR_CHILD_INK:
+                    r = None
+            if r:
+                axis, split = r
+                slope = ctx.slope_hint
                 # The band the line sweeps, which is what has to be clear of a body.
                 if axis == "cols":
                     ymid = (top + bottom) // 2
@@ -1162,8 +1189,11 @@ def detect(path):
     ctx.disable_lines = page_has_hatching(data)
     print(f"min_side={ctx.min_side} min_area={ctx.min_area} "
           f"min_gutter={ctx.min_gutter} sliver_ink={ctx.sliver_ink}")
-    bodies = [] if NOVETO else collect_bodies(data, PANEL_BODY_MIN_SIDE_FRAC,
-                                              sw * sh * PANEL_BODY_MIN_AREA_FRAC)
+    bodies, small_ink = collect_bodies(data, PANEL_BODY_MIN_SIDE_FRAC,
+                                       sw * sh * PANEL_BODY_MIN_AREA_FRAC)
+    if NOVETO:
+        bodies = []
+    text_page = ink > 0 and small_ink >= ink * PANEL_TEXT_INK_FRAC
     ctx.bodies = [b for b in bodies if b["sides"] >= PANEL_BODY_FRAME_MIN]
     print(f"bodies {len(bodies)} -> framed {len(ctx.bodies)}"
           + ("".join(f"\n    body {b['x']},{b['y']} {b['w']}x{b['h']} sides={b['sides']}"
@@ -1171,9 +1201,12 @@ def detect(path):
     cells = []
     global TRACE
     TRACE = True
-    cut(data, 0, 0, sw - 1, sh - 1,
-        {"l": (0.0, 0.0), "r": (float(sw - 1), 0.0),
-         "t": (0.0, 0.0), "bo": (float(sh - 1), 0.0)}, 0, ctx, cells)
+    root_edges = {"l": (0.0, 0.0), "r": (float(sw - 1), 0.0),
+                  "t": (0.0, 0.0), "bo": (float(sh - 1), 0.0)}
+    if text_page:
+        emit_leaf(0, 0, sw - 1, sh - 1, ink, ctx, cells, root_edges)
+    else:
+        cut(data, 0, 0, sw - 1, sh - 1, root_edges, 0, ctx, cells)
     TRACE = False
     print(f"cut -> {len(cells)} leaves, shear {ctx.shear_splits}/{ctx.shear_searches}"
           f", vetoed candidates {ctx.vetoes}")
