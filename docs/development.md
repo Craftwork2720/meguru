@@ -163,6 +163,30 @@ than as passed. The traps of the same shape: `and`/`or` folding (`x and f or nil
 `nil` in a table constructor ending the array part, `#` on a table with holes, and
 integer division or bitwise operators under 5.1.
 
+### Panel harness
+
+`tools/panelharness/` runs `meguru/panel.lua` through LuaJIT outside KOReader
+(stubbing `ui/renderimage` and `meguru/doc/image`) and compares the result with a
+YOLO ONNX reference model. YOLO is a helper for finding suspicious pages, not
+ground truth; overlays are for eye review. Install Python dependencies
+(`tools/panelharness/requirements.txt`) in the interpreter used for YOLO and pass
+`--model PATH` (or `PANEL_YOLO_MODEL`). `lua` needs no onnxruntime; LuaJIT is taken
+from `--luajit`, `LUAJIT`, PATH, or WSL `/usr/lib/koreader/luajit`.
+
+```sh
+python tools/panelharness/run.py all --model panel.onnx --sets sets.json --out out
+python tools/panelharness/run.py lua --input pages_folder --out out/lua
+python tools/panelharness/run.py yolo --model panel.onnx --input pages.txt --out out/yolo
+python tools/panelharness/run.py compare --lua out/lua --yolo out/yolo --sets sets.json --out out
+```
+
+A sets file maps `golden`, `regression`, `tuning` and `holdout` to folders, image
+files or `.txt`/`.json` page lists; `--set name=path[,path]` does the same from the
+command line. YOLO results are cached by image hash, model fingerprint and parameters
+under `~/.cache/meguru-panelharness` (override `--cache`). `compare` writes
+`report.json`, `report.txt` and `overlays/` (Lua red, YOLO blue) with IoU matching
+(`--iou-threshold`, default 0.5), per-page/set/global F1 and worst pages.
+
 ### Verifying on the device
 
 No automated tests, so verification is a running KOReader. Run with `-d` or read
