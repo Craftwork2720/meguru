@@ -76,6 +76,8 @@ local PANEL_SHEAR_FIT_MAX_RESIDUAL = 2.5
 local PANEL_SHEAR_FIT_SLOPE_MAX = 0.315
 local PANEL_SHEAR_REFINE_EPS = 0.005
 local PANEL_SHEAR_CHILD_INK = 0.06
+-- A gutter's empty trough is narrow; a wide blank line lies inside artwork white.
+local PANEL_SHEAR_GAP_FRAC = 0.10
 -- A page mostly made of small ink components is text, not a panel grid.
 local PANEL_TEXT_COMPONENT_FRAC = 0.003
 local PANEL_TEXT_INK_FRAC = 0.40
@@ -685,6 +687,51 @@ local function edgeStrip(map, axis, from, to, left, top, right, bottom)
     return false
 end
 
+-- A cut through broad whitespace is artwork white, not a panel gutter.
+local function shearGapWide(map, axis, split, slope, left, top, right, bottom)
+    local data, width = map.data, map.w
+    local across = axis == "cols"
+    local mid = across and math.floor((top + bottom) / 2)
+        or math.floor((left + right) / 2)
+    local from = across and top or left
+    local to = across and bottom or right
+    local lo_bound = across and left or top
+    local hi_bound = across and right or bottom
+    local limit = math.max(2,
+        math.floor((hi_bound - lo_bound + 1) * PANEL_SHEAR_GAP_FRAC))
+    local empty, wide = 0, 0
+    for along = from, to do
+        local at = math.floor(split + slope * (along - mid) + 0.5)
+        if at >= lo_bound and at <= hi_bound then
+            local cell = across and data[along * width + at]
+                or data[at * width + along]
+            if cell == 0 then
+                local lo, hi = at, at
+                if across then
+                    while lo > lo_bound and data[along * width + lo - 1] == 0 do
+                        lo = lo - 1
+                    end
+                    while hi < hi_bound and data[along * width + hi + 1] == 0 do
+                        hi = hi + 1
+                    end
+                else
+                    while lo > lo_bound and data[(lo - 1) * width + along] == 0 do
+                        lo = lo - 1
+                    end
+                    while hi < hi_bound and data[(hi + 1) * width + along] == 0 do
+                        hi = hi + 1
+                    end
+                end
+                empty = empty + 1
+                if hi - lo + 1 > limit then
+                    wide = wide + 1
+                end
+            end
+        end
+    end
+    return empty > 0 and wide * 2 > empty
+end
+
 -- Score every viable slope before cutting: gutter, balance, then hint.
 local function findShearedSplit(map, left, top, right, bottom, ctx)
     local original_hint = ctx.slope_hint
@@ -1219,7 +1266,9 @@ local function cut(map, x0, y0, x1, y1, edges, depth, ctx, out)
                         meanIn(ctx.cols, left, split - 1, span),
                         meanIn(ctx.cols, split + 1, right, span))
                 end
-                if child_ink < PANEL_SHEAR_CHILD_INK then
+                if child_ink < PANEL_SHEAR_CHILD_INK
+                    or shearGapWide(map, axis, split, slope,
+                        left, top, right, bottom) then
                     axis = nil
                 end
             end

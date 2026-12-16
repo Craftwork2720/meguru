@@ -407,6 +407,15 @@ ink must reach `PANEL_SHEAR_CHILD_INK` (6%). A full-page illustration with radia
 lines can otherwise show an empty diagonal line through its white background and split
 off a nearly blank strip (chapter 170157 p199 stays one panel).
 
+A line can also be *empty* because it runs through the white inside a speech balloon or
+a blank panel margin rather than a gutter: chapter 170158 p35 cut the bottom panel's
+thought balloons into extra leaves, and chapter 171468 p055/p088 split a full-page
+illustration into three. The line is refused when more than half its lines sit in an
+empty run wider than `PANEL_SHEAR_GAP_FRAC` (10% of the region's cross-span). Measured
+separators have a median trough of 1–6% of that span, the false lines 11–74%. On the
+218-page corpus only p055/p088 (3 panels to 1) and the cover 16388 p001 (6 to 5)
+change.
+
 **A second rule guarded the band's other symptom, and it is now inert.**
 `segment` drops **a leaf contained entirely in another leaf**, on the map's cells before
 the conversion to native, where the comparison is exact. It was written for what the band

@@ -76,6 +76,7 @@ PANEL_SHEAR_FIT_MAX_RESIDUAL = 2.5
 PANEL_SHEAR_FIT_SLOPE_MAX = 0.315
 PANEL_SHEAR_REFINE_EPS = 0.005
 PANEL_SHEAR_CHILD_INK = 0.06
+PANEL_SHEAR_GAP_FRAC = 0.10
 # A page mostly made of small ink components is text, not a panel grid.
 PANEL_TEXT_COMPONENT_FRAC = 0.003
 PANEL_TEXT_INK_FRAC = 0.40
@@ -883,6 +884,39 @@ def inside_side_frames(data, left, right, top, bottom, row_start, row_stop):
     return has_line(-1) and has_line(1)
 
 
+def shear_gap_wide(data, axis, split, slope, left, top, right, bottom):
+    """A cut through broad whitespace is artwork white, not a panel gutter."""
+    across = axis == "cols"
+    mid = (top + bottom) // 2 if across else (left + right) // 2
+    first, last = (top, bottom) if across else (left, right)
+    lo_bound, hi_bound = (left, right) if across else (top, bottom)
+    limit = max(2, int((hi_bound - lo_bound + 1) * PANEL_SHEAR_GAP_FRAC))
+    empty = 0
+    wide = 0
+    for along in range(first, last + 1):
+        at = int(np.floor(split + slope * (along - mid) + 0.5))
+        if at < lo_bound or at > hi_bound:
+            continue
+        cell = data[along, at] if across else data[at, along]
+        if cell:
+            continue
+        lo = hi = at
+        if across:
+            while lo > lo_bound and not data[along, lo - 1]:
+                lo -= 1
+            while hi < hi_bound and not data[along, hi + 1]:
+                hi += 1
+        else:
+            while lo > lo_bound and not data[lo - 1, along]:
+                lo -= 1
+            while hi < hi_bound and not data[hi + 1, along]:
+                hi += 1
+        empty += 1
+        if hi - lo + 1 > limit:
+            wide += 1
+    return empty > 0 and wide * 2 > empty
+
+
 def cut(data, x0, y0, x1, y1, edges, depth, ctx, out):
     if x1 < x0 or y1 < y0 or len(out) >= PANEL_MAX_PANELS:
         return
@@ -971,7 +1005,8 @@ def cut(data, x0, y0, x1, y1, edges, depth, ctx, out):
                     child_ink = min(
                         mean_in(ctx.cols, left, split - 1, span),
                         mean_in(ctx.cols, split + 1, right, span))
-                if child_ink < PANEL_SHEAR_CHILD_INK:
+                if child_ink < PANEL_SHEAR_CHILD_INK or shear_gap_wide(
+                        data, axis, split, slope, left, top, right, bottom):
                     r = None
             if r:
                 axis, split = r
