@@ -479,6 +479,12 @@ Each step must pass before the next:
     above is still the claim — widening the bound is the only way this check can fail, and the
     widths in the log's bracket are what a future one would be argued from.
 
+    **A top `« READ THIS WAY «` marker goes, and nothing under it does.** With *Crop* at `auto`,
+    chapter 185471 `pageNumber=55` and chapter 168770 `pageNumber=61` must open without the
+    top-left marker while keeping the panel borders and the bubble line below it to the pixel;
+    in `-d` the lines `top marker crop y = 167` and `159` are the cuts, and a title or credit
+    line in the top margin must log `no top marker` and stay whole.
+
     **And the page the book *opens* on must be treated like every other.** A book whose printed
     number the row removes must come up with the number already gone, not from the next turn: the
     per-book seeds land after the reader has derived that page's box, which is what the `ReZoom`

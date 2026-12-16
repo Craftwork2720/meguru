@@ -161,6 +161,21 @@ edge on chapter 172684's end page and volume 111763's pages 25 and 26, and four 
 edge noise or a decorative border refused (chapter 172684's two paper-textured front pages, and
 two divider pages of *My New Wife's Fake Smile*). **It is the fifth documented deviation.**
 
+**A `« READ THIS WAY «` marker in the top margin is content to the margin crop, so a
+shape-checked strip removes it instead.** Some releases print that logo at top-left
+above the panels; the auto content box stops on it and keeps the logo in the crop.
+The top 20% strip looks for a short ink band starting in the top 10% of the page, left
+of 55% of its width, 4–25% wide and 1.5–8% tall (aspect 1.3–3.3), with ink running
+nearly the full band height on both sides and exactly three stacked text-line runs in
+the middle; a wide content band (at least 30% of the page width and twice the logo's
+width) must lie below it. The cut moves the top edge to the first content row below
+the logo, read against the top margin's median luma with `AUTOCROP_LUMA_DELTA`, so the
+white gutter is trimmed and faint antialias or a bubble line above the panel border is
+kept. Measured on chapter 185471 page 55 and chapter 168770 page 61, the two logos
+pass and crop at native y=167 and y=159; the rule matched nothing else over 520 local
+corpus pages, and ordinary top-margin text has neither the arrows nor the three text
+lines and is left alone.
+
 **The crop reads a border's luma, never its hue.** `lumaAt` is luminance, which is what the
 content predicate and the panel detector are calibrated on, so a frame whose colour differs from the
 artwork in hue alone, at the same luminance, is invisible to the crop — something that is neither

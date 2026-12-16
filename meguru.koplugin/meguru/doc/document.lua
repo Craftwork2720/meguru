@@ -1245,6 +1245,7 @@ function MeguruDocument:syncTone()
         self._meguru_pagenum_cache = nil
         self._meguru_pagenum_blank_cache = nil
         self._meguru_pagenum_history = nil
+        self._meguru_topstrip_cache = nil
     end
     if not first then
         logger.dbg(string.format(
@@ -1397,6 +1398,9 @@ function MeguruDocument:clearRetryablePages()
         end
         if self._meguru_pagenum_blank_cache then
             self._meguru_pagenum_blank_cache[pageno] = nil
+        end
+        if self._meguru_topstrip_cache then
+            self._meguru_topstrip_cache[pageno] = nil
         end
     end
     for key, item in pairs(self.tiles) do
@@ -2224,18 +2228,24 @@ function MeguruDocument:getPageBBox(pageno)
         local page_size = self:_pageGeom(pageno)
         return { x0 = 0, y0 = 0, x1 = page_size.w, y1 = page_size.h }
     end
+    -- These rules measure a printed page; a pair's box shifts the strip.
+    local page_size = self:_pageGeom(pageno)
+    local min_removal = page_size and math.max(1, page_size.h * 0.001) or 1
+    local out = { x0 = bbox.x0, y0 = bbox.y0, x1 = bbox.x1, y1 = bbox.y1 }
     local crop_y = self:_meguruPagenumStrip(pageno)
-    if crop_y and crop_y > bbox.y0 and crop_y < bbox.y1 then
-        -- These rules measure a printed page; a pair's box shifts the strip.
-        local page_size = self:_pageGeom(pageno)
-        local min_removal = page_size and math.max(1, page_size.h * 0.001) or 1
-        if bbox.y1 - crop_y >= min_removal then
-            local out = { x0 = bbox.x0, y0 = bbox.y0, x1 = bbox.x1, y1 = bbox.y1 }
-            out.y1 = crop_y
-            return out
+    if crop_y and crop_y > out.y0 and crop_y < out.y1
+        and out.y1 - crop_y >= min_removal then
+        out.y1 = crop_y
+    end
+    if out.y0 > 0 and page_size and out.y0 <= page_size.h * 0.10 then
+        local top_y = self:_meguruTopStrip(pageno)
+        if top_y and top_y > out.y0 and top_y < out.y1
+            and top_y - out.y0 >= min_removal
+            and out.y1 - top_y >= min_removal then
+            out.y0 = top_y
         end
     end
-    return bbox
+    return out
 end
 
 -- Restore the crop seam from pagenumbercrop; empty its memos, not remove them.
@@ -2318,6 +2328,20 @@ local function meguruMarginIsDark(bb, w, h, mid)
     end
     local samples = {}
     for y = h - 1, math.max(0, h - 1 - math.floor(h * 0.08)), -1 do
+        samples[#samples + 1] = bb:getPixel(0, y):getColor8().a
+        samples[#samples + 1] = bb:getPixel(8, y):getColor8().a
+        samples[#samples + 1] = bb:getPixel(w - 1, y):getColor8().a
+    end
+    table.sort(samples)
+    return samples[math.max(1, math.floor(#samples * 0.5))] < mid
+end
+
+local function meguruTopMarginIsDark(bb, w, h, mid)
+    if not w or not h or w < 16 or h < 4 then
+        return false
+    end
+    local samples = {}
+    for y = 0, math.min(h - 1, math.floor(h * 0.08)) do
         samples[#samples + 1] = bb:getPixel(0, y):getColor8().a
         samples[#samples + 1] = bb:getPixel(8, y):getColor8().a
         samples[#samples + 1] = bb:getPixel(w - 1, y):getColor8().a
@@ -2546,6 +2570,214 @@ local function meguruAnalyzeStrip(bb, y_start_override)
     return crop_y, log_detail, nil, first.bottom
 end
 
+-- Top-strip directional marker analysis; returns the first content row, or 0.
+local function meguruAnalyzeTopStrip(bb, page_h)
+    local w, h = bb:getWidth(), bb:getHeight()
+    if not w or not h or w < 20 or h < 40 or not page_h or page_h < 40 then
+        return 0, "tiny page"
+    end
+    local dark_threshold = 128
+    local ink_is_dark = not meguruTopMarginIsDark(bb, w, h, dark_threshold)
+    local function isInk(color)
+        local a = color:getColor8().a
+        if ink_is_dark then
+            return a < dark_threshold
+        end
+        return a >= dark_threshold
+    end
+    local x_step = 2
+    local cols = math.ceil(w / x_step)
+    local ink_threshold = 0.002
+    local min_span_ink_ratio = 0.05
+    local ink, span, rx0, rx1 = {}, {}, {}, {}
+    local function scanRow(y)
+        local count, xmin, xmax = 0, w, -1
+        for x = 0, w - 1, x_step do
+            if isInk(bb:getPixel(x, y)) then
+                count = count + 1
+                if x < xmin then xmin = x end
+                if x > xmax then xmax = x end
+            end
+        end
+        local ink_frac = count / cols
+        local row_span = (xmax >= xmin) and (xmax - xmin + 1) or 0
+        if row_span > 0 and ink_frac * w / row_span < min_span_ink_ratio then
+            row_span = 0
+        end
+        ink[y] = ink_frac
+        span[y] = row_span
+        if row_span > 0 then
+            rx0[y], rx1[y] = xmin, xmax
+        end
+    end
+    local function inkAt(y)
+        if ink[y] == nil then
+            scanRow(y)
+        end
+        return ink[y]
+    end
+    local function rowHasInk(y)
+        for x = 0, w - 1 do
+            if isInk(bb:getPixel(x, y)) then
+                return true
+            end
+        end
+        return false
+    end
+
+    local min_band_span = math.max(3, math.floor(w * 0.005))
+    local max_marker_span = w * 0.25
+    local max_marker_h = page_h * 0.08
+    local y = 0
+    local top, bottom, b_ink, b_span, xmin, xmax
+    while y < h do
+        while y < h and inkAt(y) <= ink_threshold do
+            y = y + 1
+        end
+        if y >= h then
+            return 0, "no top ink"
+        end
+        top = y
+        b_ink, b_span = 0, 0
+        xmin, xmax = w, -1
+        local oversize = false
+        while y < h and inkAt(y) > ink_threshold do
+            if ink[y] > b_ink then b_ink = ink[y] end
+            if span[y] > b_span then b_span = span[y] end
+            if span[y] > 0 then
+                if rx0[y] < xmin then xmin = rx0[y] end
+                if rx1[y] > xmax then xmax = rx1[y] end
+            end
+            if b_span > max_marker_span or y - top + 1 > max_marker_h then
+                oversize = true
+                break
+            end
+            y = y + 1
+        end
+        if oversize then
+            return 0, "top content not a marker"
+        end
+        bottom = y - 1
+        if b_span >= min_band_span and xmax >= xmin then
+            break
+        end
+    end
+    while top > 0 and rowHasInk(top - 1) do
+        top = top - 1
+    end
+    while bottom + 1 < h and rowHasInk(bottom + 1) do
+        bottom = bottom + 1
+    end
+
+    local bw = xmax - xmin + 1
+    local bh = bottom - top + 1
+    local detail = string.format("band x=%d y=%d %dx%d",
+        xmin, top, bw, bh)
+    if top <= 0 or top > page_h * 0.10 then
+        return 0, "top band not in margin [" .. detail .. "]"
+    end
+    local aspect = bw / bh
+    if bw < w * 0.04 or bw > w * 0.25
+        or bh < page_h * 0.015 or bh > page_h * 0.08
+        or aspect < 1.3 or aspect > 3.3 then
+        return 0, "top band not marker-shaped [" .. detail .. "]"
+    end
+    if xmin > w * 0.35 or xmax > w * 0.55 then
+        return 0, "top band not at left margin [" .. detail .. "]"
+    end
+
+    local left_end = xmin + math.floor(bw * 0.28) - 1
+    local right_start = xmin + math.ceil(bw * 0.72)
+    local center_start = xmin + math.floor(bw * 0.30)
+    local center_end = xmin + math.floor(bw * 0.72) - 1
+    local ink_count = 0
+    local left_rows, right_rows = 0, 0
+    local runs, run_start, in_run = {}, nil, false
+    for yy = top, bottom do
+        local has_left, has_right, has_center = false, false, false
+        for xx = xmin, xmax do
+            if isInk(bb:getPixel(xx, yy)) then
+                ink_count = ink_count + 1
+                if xx <= left_end then has_left = true end
+                if xx >= right_start then has_right = true end
+                if xx >= center_start and xx <= center_end then
+                    has_center = true
+                end
+            end
+        end
+        if has_left then left_rows = left_rows + 1 end
+        if has_right then right_rows = right_rows + 1 end
+        if has_center then
+            if not in_run then
+                run_start = yy
+                in_run = true
+            end
+        elseif in_run then
+            runs[#runs + 1] = { run_start, yy - 1 }
+            in_run = false
+        end
+    end
+    if in_run then
+        runs[#runs + 1] = { run_start, bottom }
+    end
+    local fill = ink_count / (bw * bh)
+    detail = string.format("%s fill=%.2f lines=%d", detail, fill, #runs)
+    if fill < 0.20 or fill > 0.65 then
+        return 0, "top band fill [" .. detail .. "]"
+    end
+    if left_rows < bh * 0.85 or right_rows < bh * 0.85 then
+        return 0, "top band lacks side arrows [" .. detail .. "]"
+    end
+    if #runs ~= 3 then
+        return 0, "top band lacks three text lines [" .. detail .. "]"
+    end
+    for i = 1, 3 do
+        local run_h = runs[i][2] - runs[i][1] + 1
+        if run_h < bh * 0.18 or run_h > bh * 0.40 then
+            return 0, "top band text line height [" .. detail .. "]"
+        end
+    end
+    local tol = math.max(1, math.floor(bh * 0.10))
+    if runs[1][1] > top + tol or runs[3][2] < bottom - tol then
+        return 0, "top band text not full height [" .. detail .. "]"
+    end
+
+    local samples = {}
+    local step_x = math.max(1, math.floor(w / 64))
+    local step_y = math.max(1, math.floor(top / 8))
+    for yy = 0, top - 1, step_y do
+        for xx = 0, w - 1, step_x do
+            samples[#samples + 1] = bb:getPixel(xx, yy):getColor8().a
+        end
+    end
+    table.sort(samples)
+    local bg = samples[math.max(1, math.floor(#samples * 0.5))] or 255
+    local content_top
+    for yy = bottom + 1, h - 1 do
+        for xx = 0, w - 1 do
+            local a = bb:getPixel(xx, yy):getColor8().a
+            if math.abs(a - bg) > AUTOCROP_LUMA_DELTA then
+                content_top = yy
+                break
+            end
+        end
+        if content_top then
+            break
+        end
+    end
+    if not content_top then
+        return 0, "no content below marker [" .. detail .. "]"
+    end
+    local need_span = math.max(w * 0.30, bw * 2)
+    for yy = content_top, h - 1 do
+        if inkAt(yy) > ink_threshold and span[yy] >= need_span then
+            return content_top, string.format("marker y=%d..%d cut=%d %s",
+                top, bottom, content_top, detail)
+        end
+    end
+    return 0, "no wide content below marker [" .. detail .. "]"
+end
+
 -- Mostly-blank check (<10% content); content is what departs from the margin.
 local function meguruPageMostlyBlank(bb)
     local w, h = bb:getWidth(), bb:getHeight()
@@ -2591,6 +2823,7 @@ local function meguruPagenumCaches(self)
         self._meguru_pagenum_cache = {}
         self._meguru_pagenum_blank_cache = {}
         self._meguru_pagenum_history = {}
+        self._meguru_topstrip_cache = {}
     end
 end
 
@@ -2728,6 +2961,42 @@ function MeguruDocument:_meguruPagenumStrip(pageno)
         logger.dbg("Meguru: page", pageno, "no page number [", detail, "]")
     end
     self._meguru_pagenum_cache[pageno] = crop_y
+    return crop_y
+end
+
+-- Top-20% strip: first content row under a READ THIS WAY marker, or 0.
+function MeguruDocument:_meguruTopStrip(pageno)
+    meguruPagenumCaches(self)
+    local cached = self._meguru_topstrip_cache[pageno]
+    if cached ~= nil then
+        return cached
+    end
+    self._meguru_topstrip_cache[pageno] = 0
+    local page_size = self:_pageGeom(pageno)
+    if not (page_size and page_size.w > 0 and page_size.h > 0) then
+        logger.dbg("Meguru: page", pageno, "no top marker [no render: page size]")
+        return 0
+    end
+    local strip_h_nat = math.max(1, math.floor(page_size.h * 0.20))
+    local bb = self:_meguruAnalysisBB(pageno, 0, 0,
+        page_size.w, strip_h_nat, 1.0)
+    if not bb then
+        logger.dbg("Meguru: page", pageno, "no top marker [render returned no tile]")
+        return 0
+    end
+    local ok, rel_y, detail = pcall(meguruAnalyzeTopStrip, bb, page_size.h)
+    bb:free()
+    if not ok or type(rel_y) ~= "number" then
+        logger.dbg("Meguru: page", pageno, "no top marker [analysis error]")
+        return 0
+    end
+    local crop_y = rel_y > 0 and rel_y or 0
+    if crop_y > 0 then
+        logger.dbg("Meguru: page", pageno, "top marker crop y =", crop_y)
+    else
+        logger.dbg("Meguru: page", pageno, "no top marker [", detail, "]")
+    end
+    self._meguru_topstrip_cache[pageno] = crop_y
     return crop_y
 end
 
@@ -2869,6 +3138,9 @@ local function setRealDims(self, pageno, dims)
         end
         if self._meguru_pagenum_blank_cache then
             self._meguru_pagenum_blank_cache[pageno] = nil
+        end
+        if self._meguru_topstrip_cache then
+            self._meguru_topstrip_cache[pageno] = nil
         end
         for i = #self.panels, 1, -1 do
             if pageOfKey(self.panels[i].key or "") == pageno then
