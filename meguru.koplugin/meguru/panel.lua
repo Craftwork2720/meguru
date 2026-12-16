@@ -81,6 +81,10 @@ local PANEL_SHEAR_GAP_FRAC = 0.10
 -- A page mostly made of small ink components is text, not a panel grid.
 local PANEL_TEXT_COMPONENT_FRAC = 0.003
 local PANEL_TEXT_INK_FRAC = 0.40
+-- A border line this long is panel structure, not a text-page mark.
+local PANEL_TEXT_BORDER_FRAC = 0.60
+-- Above this small-ink share a page is text even if it has long rules.
+local PANEL_TEXT_BORDER_SMALL_FRAC = 0.60
 
 -- A drawn panel border is a thin ink band standing out of its neighbours.
 local PANEL_LINE_SUPPORT = 0.85
@@ -1462,11 +1466,49 @@ local function frameCells(map, x0, y0, x1, y1)
     return PANEL_DARK_FRAME_CELLS
 end
 
+-- Longest contiguous ink run across or down the map reaches a panel border.
+local function hasLongInkLine(map)
+    local data, w, h = map.data, map.w, map.h
+    local row_need = math.floor(w * PANEL_TEXT_BORDER_FRAC)
+    local col_need = math.floor(h * PANEL_TEXT_BORDER_FRAC)
+    for y = 0, h - 1 do
+        local base = y * w
+        local run = 0
+        for x = 0, w - 1 do
+            if data[base + x] == 1 then
+                run = run + 1
+                if run >= row_need then
+                    return true
+                end
+            else
+                run = 0
+            end
+        end
+    end
+    for x = 0, w - 1 do
+        local run = 0
+        for y = 0, h - 1 do
+            if data[y * w + x] == 1 then
+                run = run + 1
+                if run >= col_need then
+                    return true
+                end
+            else
+                run = 0
+            end
+        end
+    end
+    return false
+end
+
 local function segment(map)
     stripEdgeBars(map)
     local min_dimension = math.min(map.w, map.h)
     local bodies, small_ink = collectBodies(map)
-    local text_page = map.ink > 0 and small_ink >= map.ink * PANEL_TEXT_INK_FRAC
+    local text_page = map.ink > 0
+        and small_ink >= map.ink * PANEL_TEXT_INK_FRAC
+        and (small_ink >= map.ink * PANEL_TEXT_BORDER_SMALL_FRAC
+            or not hasLongInkLine(map))
     local ctx = {
         rows = ffi.new("int32_t[?]", map.h),
         cols = ffi.new("int32_t[?]", map.w),

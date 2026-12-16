@@ -558,8 +558,13 @@ already walks every ink component; it also sums the cells of components under
 `PANEL_TEXT_COMPONENT_FRAC` (0.3% of page cells). When that sum reaches
 `PANEL_TEXT_INK_FRAC` (40%) of the page's ink, `segment` skips the cut and emits one
 full-page leaf, so credits and contents pages stay whole instead of being split at letter
-and line gaps (chapter 170157 p200 and chapter 171468 p002/p147 return 1; real panel
-pages stay below 31% in the corpus).
+and line gaps (chapter 170157 p200 and chapter 171468 p002/p147 return 1). A page with a
+contiguous ink line spanning `PANEL_TEXT_BORDER_FRAC` (60%) of a dimension is panel
+structure rather than a text mark and is excluded from the gate while its small-ink share
+is below 60%: chapter 197615 p185 had 45.8% small ink from screentone and dialogue but
+full-width panel borders, and now splits into 3 panels. Above that 60% share the page is
+still text even with long rules, so colophon pages (random p210/p214 at 77–78%) stay
+whole.
 
 **A drawn border is a separator when it is a sharp thin ink band across the region.**
 `lineBands` takes projection peaks at `PANEL_LINE_SUPPORT` (0.85 of the region span) whose

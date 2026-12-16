@@ -80,6 +80,8 @@ PANEL_SHEAR_GAP_FRAC = 0.10
 # A page mostly made of small ink components is text, not a panel grid.
 PANEL_TEXT_COMPONENT_FRAC = 0.003
 PANEL_TEXT_INK_FRAC = 0.40
+PANEL_TEXT_BORDER_FRAC = 0.60
+PANEL_TEXT_BORDER_SMALL_FRAC = 0.60
 # A drawn panel border is a thin ink band standing out of its neighbours.
 PANEL_LINE_SUPPORT = 0.85
 PANEL_LINE_SHARP = 0.85
@@ -852,6 +854,33 @@ def emit_leaf(x0, y0, x1, y1, ink, ctx, out, edges):
     out.append((x0, y0, w, h, ink, edges))
 
 
+def has_long_ink_line(data):
+    """Longest contiguous ink run across or down the map reaches a border."""
+    h, w = data.shape
+    row_need = int(w * PANEL_TEXT_BORDER_FRAC)
+    col_need = int(h * PANEL_TEXT_BORDER_FRAC)
+    for y in range(h):
+        row = data[y]
+        run = 0
+        for x in range(w):
+            if row[x]:
+                run += 1
+                if run >= row_need:
+                    return True
+            else:
+                run = 0
+    for x in range(w):
+        run = 0
+        for y in range(h):
+            if data[y, x]:
+                run += 1
+                if run >= col_need:
+                    return True
+            else:
+                run = 0
+    return False
+
+
 TRACE = False
 NOCLIP = False
 NOVETO = False
@@ -1228,7 +1257,9 @@ def detect(path):
                                        sw * sh * PANEL_BODY_MIN_AREA_FRAC)
     if NOVETO:
         bodies = []
-    text_page = ink > 0 and small_ink >= ink * PANEL_TEXT_INK_FRAC
+    text_page = (ink > 0 and small_ink >= ink * PANEL_TEXT_INK_FRAC
+                 and (small_ink >= ink * PANEL_TEXT_BORDER_SMALL_FRAC
+                      or not has_long_ink_line(data)))
     ctx.bodies = [b for b in bodies if b["sides"] >= PANEL_BODY_FRAME_MIN]
     print(f"bodies {len(bodies)} -> framed {len(ctx.bodies)}"
           + ("".join(f"\n    body {b['x']},{b['y']} {b['w']}x{b['h']} sides={b['sides']}"

@@ -159,8 +159,10 @@ Part of the design record; [CLAUDE.md](../CLAUDE.md) is the map.
   `PANEL_TEXT_COMPONENT_FRAC` (0.3% of page cells); when they hold at least
   `PANEL_TEXT_INK_FRAC` (40%) of the page's ink, `segment` emits one full-page leaf
   instead of cutting text rows: chapter 171468 p002 and p147 return 1, and chapter
-  170157 p200 returns 1. Panel pages stay below that ratio in the corpus (closest are
-  p072/p141 at 31%).
+  170157 p200 returns 1. A contiguous border line spanning 60% of a page dimension
+  exempts a page whose small-ink share is below 60%, so chapter 197615 p185 (45.8% small
+  ink, full-width panel borders) still splits into its 3 panels; colophon pages with
+  long rules (random p210/p214 at 77–78%) stay text.
 - **Page numbers in these notes are the *URL's*, not the reader's, and they differ by
   one.** Kavita's `pageNumber=N` returns what the reader's own paging calls page N+1, so
   every `p32`/`p87`/`p100` in this file is the page a reader would call 33/88/101. The
