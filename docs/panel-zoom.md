@@ -569,7 +569,9 @@ whole.
 **A drawn border is a separator when it is a sharp thin ink band across the region.**
 `lineBands` takes projection peaks at `PANEL_LINE_SUPPORT` (0.85 of the region span) whose
 neighbours fall below 85% of the peak (`PANEL_LINE_SHARP`) and whose thickness is at most
-`PANEL_LINE_MAX_THICK` (6); a cut is refused through a framed body or when the line
+`PANEL_LINE_MAX_THICK` (6); the pass accepts only bands up to `PANEL_LINE_THIN_MAX` (2)
+cells thick, since a thicker stroke is lettering or a solid bar, not a drawn line. A cut
+is refused through a framed body or when the line
 crosses a framed body's interior (three or more straight sides, more than 10% of its size
 from the edges — a narration box, a wall line or a stroke that happens to line up with
 another panel's border, not a panel border; `PANEL_LINE_FRAME_SIDES`,
@@ -579,9 +581,13 @@ refuses a band that would strand a narrow strip at the page edge (`PANEL_LINE_ED
 10%).
 Parallel bands within `PANEL_HATCH_GAP` (18) are dropped when two or more repeat around
 one, and a page carrying `PANEL_HATCH_BANDS` (6) sharp full-span strokes at 0.80 support
-disables this whole pass: a typographic cover's speed lines otherwise become strip panels
-(16324-170619-p001 stays one panel with it). This pass runs only when no straight or
-sheared cut was found, so a page the cut already decomposes keeps its exact leaves. On
+disables this whole pass; so does a typographic cover's mix of many partial thin strokes
+and two or more thick letter strokes at 0.60 support (`PANEL_HATCH_WIDE_THIN` 10,
+`PANEL_HATCH_WIDE_THICK` 2). Without that second test the covers of 16324-170619-p001,
+16900-175616-p001 and 16900-175618-p001 split into speed-line and title-rule boxes
+instead of one whole page, while p053 and p145 keep their line splits. This pass runs
+only when no straight or sheared cut was found, so a page the cut already decomposes
+keeps its exact leaves. On
 chapter 171468 no page's count falls: p007 1→4, p008 2→3, p009 2→4, p027 1→2, p037 1→3, p039 2→4,
 p048 1→3, p049 1→2, p053 1→3, p056 2→4, p058 1→3, p061 1→3, p070 1→2, p075 1→2,
 p111 2→3, p125 1→2 and p145 1→3 (p081, p082, p086, p089, p091, p094 and p103 repeat

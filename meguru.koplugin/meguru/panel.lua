@@ -90,6 +90,8 @@ local PANEL_TEXT_BORDER_SMALL_FRAC = 0.60
 local PANEL_LINE_SUPPORT = 0.85
 local PANEL_LINE_SHARP = 0.85
 local PANEL_LINE_MAX_THICK = 6
+-- Only a thin stroke is a drawn border; thicker runs are lettering or bars.
+local PANEL_LINE_THIN_MAX = 2
 -- A thick solid bar across the region is a border only at nearly full span.
 local PANEL_THICK_LINE_MIN = 4
 local PANEL_THICK_LINE_MAX = 20
@@ -107,6 +109,10 @@ local PANEL_LINE_FRAME_MARGIN = 0.10
 local PANEL_HATCH_GAP = 18
 local PANEL_HATCH_LINE_SUPPORT = 0.80
 local PANEL_HATCH_BANDS = 6
+-- Typographic covers mix many partial thin strokes with thick letter strokes.
+local PANEL_HATCH_WIDE_SUPPORT = 0.60
+local PANEL_HATCH_WIDE_THIN = 10
+local PANEL_HATCH_WIDE_THICK = 2
 
 -- Both early exits use `>=` on a growing count, so neither can skip a line.
 local function hasWhiteSeparator(raster)
@@ -1093,7 +1099,23 @@ local function pageHasHatching(map)
     project(map, 0, 0, map.w - 1, map.h - 1, rows, cols)
     local count = #lineBands(rows, 0, map.h - 1, map.w, PANEL_HATCH_LINE_SUPPORT)
         + #lineBands(cols, 0, map.w - 1, map.h, PANEL_HATCH_LINE_SUPPORT)
-    return count >= PANEL_HATCH_BANDS
+    if count >= PANEL_HATCH_BANDS then
+        return true
+    end
+    local thin, thick = 0, 0
+    for _, bands in ipairs({
+        lineBands(rows, 0, map.h - 1, map.w, PANEL_HATCH_WIDE_SUPPORT),
+        lineBands(cols, 0, map.w - 1, map.h, PANEL_HATCH_WIDE_SUPPORT),
+    }) do
+        for _, b in ipairs(bands) do
+            if b.thick == 1 then
+                thin = thin + 1
+            elseif b.thick >= 3 then
+                thick = thick + 1
+            end
+        end
+    end
+    return thin >= PANEL_HATCH_WIDE_THIN and thick >= PANEL_HATCH_WIDE_THICK
 end
 
 local function tightBounds(map, x0, y0, x1, y1, el, er, et, ebo)
@@ -1368,7 +1390,8 @@ local function cut(map, x0, y0, x1, y1, edges, depth, ctx, out)
             local line_row
             for _, band in ipairs(hatchKeep(lineBands(ctx.rows, top, bottom,
                     width, PANEL_LINE_SUPPORT))) do
-                if not blocked(ctx, left, right, band.from, band.to, "rows")
+                if band.thick <= PANEL_LINE_THIN_MAX
+                    and not blocked(ctx, left, right, band.from, band.to, "rows")
                     and not insideFrame(ctx, left, right, band.from, band.to, "rows")
                     and not edgeStrip(map, "rows", band.from, band.to,
                         left, top, right, bottom)
@@ -1388,7 +1411,8 @@ local function cut(map, x0, y0, x1, y1, edges, depth, ctx, out)
             local line_col
             for _, band in ipairs(hatchKeep(lineBands(ctx.cols, left, right,
                     height, PANEL_LINE_SUPPORT))) do
-                if not blocked(ctx, band.from, band.to, top, bottom, "cols")
+                if band.thick <= PANEL_LINE_THIN_MAX
+                    and not blocked(ctx, band.from, band.to, top, bottom, "cols")
                     and not insideFrame(ctx, band.from, band.to, top, bottom, "cols")
                     and not edgeStrip(map, "cols", band.from, band.to,
                         left, top, right, bottom)

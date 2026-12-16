@@ -86,6 +86,7 @@ PANEL_TEXT_BORDER_SMALL_FRAC = 0.60
 PANEL_LINE_SUPPORT = 0.85
 PANEL_LINE_SHARP = 0.85
 PANEL_LINE_MAX_THICK = 6
+PANEL_LINE_THIN_MAX = 2
 # A thick solid bar across the region is a border only at nearly full span.
 PANEL_THICK_LINE_MIN = 4
 PANEL_THICK_LINE_MAX = 20
@@ -103,6 +104,9 @@ PANEL_LINE_FRAME_MARGIN = 0.10
 PANEL_HATCH_GAP = 18
 PANEL_HATCH_LINE_SUPPORT = 0.80
 PANEL_HATCH_BANDS = 6
+PANEL_HATCH_WIDE_SUPPORT = 0.60
+PANEL_HATCH_WIDE_THIN = 10
+PANEL_HATCH_WIDE_THICK = 2
 # Disables the re-measurement, which is the parent commit's behaviour (see
 # `refine_sheared_split`). The default is the shipped behaviour.
 NOFIT = False
@@ -680,7 +684,17 @@ def page_has_hatching(data):
     cols = data.sum(axis=0).tolist()
     count = (len(line_bands(rows, 0, h - 1, w, PANEL_HATCH_LINE_SUPPORT))
              + len(line_bands(cols, 0, w - 1, h, PANEL_HATCH_LINE_SUPPORT)))
-    return count >= PANEL_HATCH_BANDS
+    if count >= PANEL_HATCH_BANDS:
+        return True
+    thin = thick = 0
+    for bands in (line_bands(rows, 0, h - 1, w, PANEL_HATCH_WIDE_SUPPORT),
+                  line_bands(cols, 0, w - 1, h, PANEL_HATCH_WIDE_SUPPORT)):
+        for band in bands:
+            if band["thick"] == 1:
+                thin += 1
+            elif band["thick"] >= 3:
+                thick += 1
+    return thin >= PANEL_HATCH_WIDE_THIN and thick >= PANEL_HATCH_WIDE_THICK
 
 
 def try_slopes(data, left, top, right, bottom, ctx, slope):
@@ -1148,6 +1162,8 @@ def cut(data, x0, y0, x1, y1, edges, depth, ctx, out):
 
             line_row = None
             for band in hatch_keep(line_bands(ctx.rows, top, bottom, width)):
+                if band["thick"] > PANEL_LINE_THIN_MAX:
+                    continue
                 if blocked(ctx, left, right, band["from"], band["to"], "rows"):
                     continue
                 if inside_frame(ctx, left, right, band["from"], band["to"], "rows"):
@@ -1169,6 +1185,8 @@ def cut(data, x0, y0, x1, y1, edges, depth, ctx, out):
                     line_row = band
             line_col = None
             for band in hatch_keep(line_bands(ctx.cols, left, right, height)):
+                if band["thick"] > PANEL_LINE_THIN_MAX:
+                    continue
                 if blocked(ctx, band["from"], band["to"], top, bottom, "cols"):
                     continue
                 if inside_frame(ctx, band["from"], band["to"], top, bottom, "cols"):
