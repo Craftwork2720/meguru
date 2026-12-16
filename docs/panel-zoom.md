@@ -978,7 +978,10 @@ page is, and on a layout with no straight gutters it is the best the cut can do,
 it would cost a full-resolution render to reach the same rectangle. A *small* lone rectangle
 is refused instead: the cut latched onto one blob and missed the rest. Several panels must
 cover at least `PANEL_PAGE_COVERAGE_MIN` (0.4) of the page and retain at least
-`PANEL_COVERAGE_MIN` (0.5) of the area they cover.
+`PANEL_COVERAGE_MIN` (0.70) of the area they cover. The retained share is what separates
+a panel grid from a title/cover page's scattered text and artwork blocks: three covers
+in the sample kept 52–67% of their covered box, while the lowest real multi-panel page
+kept 73%.
 
 **Page furniture is rejected by a conjunction, and one test cannot do it.** A scanlation credit
 line, a footer rule or a row of furniture clears both size floors comfortably, and would be
