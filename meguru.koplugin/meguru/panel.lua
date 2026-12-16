@@ -87,6 +87,8 @@ local PANEL_TEXT_BORDER_FRAC = 0.60
 local PANEL_TEXT_BORDER_SMALL_FRAC = 0.60
 -- A leaf made almost only of tiny components is text, not a panel.
 local PANEL_TEXT_LEAF_FRAC = 0.90
+-- A page this empty without a long ink line is an illustration or cover, not panels.
+local PANEL_SPARSE_INK_FRAC = 0.15
 
 -- A drawn panel border is a thin ink band standing out of its neighbours.
 local PANEL_LINE_SUPPORT = 0.85
@@ -1562,6 +1564,9 @@ local function segment(map)
         and small_ink >= map.ink * PANEL_TEXT_INK_FRAC
         and (small_ink >= map.ink * PANEL_TEXT_BORDER_SMALL_FRAC
             or not hasLongInkLine(map))
+    local sparse_page = map.ink > 0
+        and map.ink < map.w * map.h * PANEL_SPARSE_INK_FRAC
+        and not hasLongInkLine(map)
     local ctx = {
         rows = ffi.new("int32_t[?]", map.h),
         cols = ffi.new("int32_t[?]", map.w),
@@ -1582,7 +1587,7 @@ local function segment(map)
 
     local cells = {}
     ctx.disable_lines = pageHasHatching(map)
-    if text_page then
+    if text_page or sparse_page then
         emitLeaf(0, 0, map.w - 1, map.h - 1, map.ink, ctx, cells,
             { l = { a = 0, b = 0 }, r = { a = map.w - 1, b = 0 },
               t = { a = 0, b = 0 }, bo = { a = map.h - 1, b = 0 } })

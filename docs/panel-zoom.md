@@ -573,7 +573,11 @@ sub-page leaf whose ink is at least `PANEL_TEXT_LEAF_FRAC` (90%) small-component
 so a text block or caption footer that survives the page gate is not a panel. Measured
 on the combined corpus, chapter 16452 p141 loses its `Ch. 18 End` footer (2→1), chapter
 14907 p183 loses five rain-margin slivers (7→2), promo/credits pages 16415 and 21529 fall
-back to one whole page, and the text blocks of back-cover pages split fewer boxes.
+back to one whole page, and the text blocks of back-cover pages split fewer boxes. A
+page under `PANEL_SPARSE_INK_FRAC` (15%) with no long ink line is likewise a sparse
+cover or promo illustration, not a panel grid, and also skips the cut: the two
+16388-171390/171394 p001 covers and promo page 16737 p164 return one whole page where
+they split into 3–4 title or text boxes.
 
 **A drawn border is a separator when it is a sharp thin ink band across the region.**
 `lineBands` takes projection peaks at `PANEL_LINE_SUPPORT` (0.85 of the region span) whose

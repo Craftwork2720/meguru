@@ -83,6 +83,7 @@ PANEL_TEXT_INK_FRAC = 0.40
 PANEL_TEXT_BORDER_FRAC = 0.60
 PANEL_TEXT_BORDER_SMALL_FRAC = 0.60
 PANEL_TEXT_LEAF_FRAC = 0.90
+PANEL_SPARSE_INK_FRAC = 0.15
 # A drawn panel border is a thin ink band standing out of its neighbours.
 PANEL_LINE_SUPPORT = 0.85
 PANEL_LINE_SHARP = 0.85
@@ -1299,6 +1300,8 @@ def detect(path):
     text_page = (ink > 0 and small_ink >= ink * PANEL_TEXT_INK_FRAC
                  and (small_ink >= ink * PANEL_TEXT_BORDER_SMALL_FRAC
                       or not has_long_ink_line(data)))
+    sparse_page = (ink > 0 and ink < sw * sh * PANEL_SPARSE_INK_FRAC
+                   and not has_long_ink_line(data))
     ctx.bodies = [b for b in bodies if b["sides"] >= PANEL_BODY_FRAME_MIN]
     print(f"bodies {len(bodies)} -> framed {len(ctx.bodies)}"
           + ("".join(f"\n    body {b['x']},{b['y']} {b['w']}x{b['h']} sides={b['sides']}"
@@ -1308,7 +1311,7 @@ def detect(path):
     TRACE = True
     root_edges = {"l": (0.0, 0.0), "r": (float(sw - 1), 0.0),
                   "t": (0.0, 0.0), "bo": (float(sh - 1), 0.0)}
-    if text_page:
+    if text_page or sparse_page:
         emit_leaf(0, 0, sw - 1, sh - 1, ink, ctx, cells, root_edges)
     else:
         cut(data, 0, 0, sw - 1, sh - 1, root_edges, 0, ctx, cells)
