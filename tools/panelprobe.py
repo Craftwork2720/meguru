@@ -82,6 +82,7 @@ PANEL_TEXT_COMPONENT_FRAC = 0.003
 PANEL_TEXT_INK_FRAC = 0.40
 PANEL_TEXT_BORDER_FRAC = 0.60
 PANEL_TEXT_BORDER_SMALL_FRAC = 0.60
+PANEL_TEXT_LEAF_FRAC = 0.90
 # A drawn panel border is a thin ink band standing out of its neighbours.
 PANEL_LINE_SUPPORT = 0.85
 PANEL_LINE_SHARP = 0.85
@@ -260,6 +261,7 @@ def collect_bodies(data, min_side_frac, min_area):
     tolerance = max(1, min(w, h) * PANEL_BODY_FRAME_TOL_FRAC)
     bodies = []
     small_ink = 0
+    small_mask = np.zeros(w * h, dtype=np.uint8)
     small_cutoff = w * h * PANEL_TEXT_COMPONENT_FRAC
     for index in range(w * h):
         if flat[index] == 0 or seen[index]:
@@ -290,6 +292,7 @@ def collect_bodies(data, min_side_frac, min_area):
                         tail += 1
         if tail < small_cutoff:
             small_ink += tail
+            small_mask[queue[:tail]] = 1
         bw, bh = right - left + 1, bottom - top + 1
         if bw < w * min_side_frac or bh < h * min_side_frac or bw * bh < min_area:
             continue
@@ -298,7 +301,7 @@ def collect_bodies(data, min_side_frac, min_area):
         bodies.append({"x": left, "y": top, "w": bw, "h": bh,
                        "sides": frame_sides(ys, xs, w, h,
                                             (left, top, bw, bh), tolerance)})
-    return bodies, small_ink
+    return bodies, small_ink, small_mask
 
 
 def blocked(ctx, x0, x1, y0, y1, axis):
@@ -347,6 +350,7 @@ class Ctx:
         # The framed bodies a split may not run through, and how many splits they
         # took. Empty means no veto, which is the parent commit's behaviour.
         self.bodies = []
+        self.small_mask = None
         self.vetoes = 0
         self.lines = 0
         self.disable_lines = False
@@ -858,12 +862,23 @@ def tight_bounds(data, x0, y0, x1, y1, el, er, et, ebo):
     return nl, nt, nr, nb, ink
 
 
+def leaf_small_ink(mask, width, x0, y0, x1, y1):
+    count = 0
+    for y in range(y0, y1 + 1):
+        count += int(mask[y * width + x0:y * width + x1 + 1].sum())
+    return count
+
+
 def emit_leaf(x0, y0, x1, y1, ink, ctx, out, edges):
     w, h = x1 - x0 + 1, y1 - y0 + 1
     if w < ctx.min_side or h < ctx.min_side or w * h < ctx.min_area:
         return
     long_side, short_side = (w, h) if w >= h else (h, w)
     if long_side >= short_side * PANEL_SLIVER_ASPECT and ink < ctx.sliver_ink:
+        return
+    if (ink > 0 and w * h * 2 < ctx.w * ctx.h
+            and leaf_small_ink(ctx.small_mask, ctx.w, x0, y0, x1, y1)
+            >= ink * PANEL_TEXT_LEAF_FRAC):
         return
     out.append((x0, y0, w, h, ink, edges))
 
@@ -1271,8 +1286,9 @@ def detect(path):
     ctx.disable_lines = page_has_hatching(data)
     print(f"min_side={ctx.min_side} min_area={ctx.min_area} "
           f"min_gutter={ctx.min_gutter} sliver_ink={ctx.sliver_ink}")
-    bodies, small_ink = collect_bodies(data, PANEL_BODY_MIN_SIDE_FRAC,
-                                       sw * sh * PANEL_BODY_MIN_AREA_FRAC)
+    bodies, small_ink, small_mask = collect_bodies(
+        data, PANEL_BODY_MIN_SIDE_FRAC, sw * sh * PANEL_BODY_MIN_AREA_FRAC)
+    ctx.small_mask = small_mask
     if NOVETO:
         bodies = []
     text_page = (ink > 0 and small_ink >= ink * PANEL_TEXT_INK_FRAC

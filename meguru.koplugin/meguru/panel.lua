@@ -85,6 +85,8 @@ local PANEL_TEXT_INK_FRAC = 0.40
 local PANEL_TEXT_BORDER_FRAC = 0.60
 -- Above this small-ink share a page is text even if it has long rules.
 local PANEL_TEXT_BORDER_SMALL_FRAC = 0.60
+-- A leaf made almost only of tiny components is text, not a panel.
+local PANEL_TEXT_LEAF_FRAC = 0.90
 
 -- A drawn panel border is a thin ink band standing out of its neighbours.
 local PANEL_LINE_SUPPORT = 0.85
@@ -324,6 +326,7 @@ local function collectBodies(map)
 
     local bodies = {}
     local small_ink = 0
+    local small_mask = ffi.new("uint8_t[?]", width * height)
     local small_cutoff = width * height * PANEL_TEXT_COMPONENT_FRAC
     for index = 0, width * height - 1 do
         if data[index] == 1 and seen[index] == 0 then
@@ -361,6 +364,9 @@ local function collectBodies(map)
             end
             if tail < small_cutoff then
                 small_ink = small_ink + tail
+                for i = 0, tail - 1 do
+                    small_mask[queue[i]] = 1
+                end
             end
             local w, h = right - left + 1, bottom - top + 1
             if w >= width * PANEL_BODY_MIN_SIDE_FRAC
@@ -374,7 +380,7 @@ local function collectBodies(map)
             end
         end
     end
-    return bodies, small_ink
+    return bodies, small_ink, small_mask
 end
 
 local function blocked(ctx, x0, x1, y0, y1, axis)
@@ -1150,6 +1156,17 @@ local function tightBounds(map, x0, y0, x1, y1, el, er, et, ebo)
     return { nl, nt, nr, nb, ink }
 end
 
+local function leafSmallInk(mask, width, x0, y0, x1, y1)
+    local count = 0
+    for y = y0, y1 do
+        local base = y * width
+        for x = x0, x1 do
+            count = count + mask[base + x]
+        end
+    end
+    return count
+end
+
 local function emitLeaf(x0, y0, x1, y1, ink, ctx, out, edges)
     local w = x1 - x0 + 1
     local h = y1 - y0 + 1
@@ -1161,6 +1178,12 @@ local function emitLeaf(x0, y0, x1, y1, ink, ctx, out, edges)
         long_side, short_side = h, w
     end
     if long_side >= short_side * PANEL_SLIVER_ASPECT and ink < ctx.sliver_ink then
+        return
+    end
+    -- Keep page-sized leaves so a text page stays one accepted panel.
+    if ink > 0 and w * h * 2 < ctx.map_area
+        and leafSmallInk(ctx.small_mask, ctx.map_w, x0, y0, x1, y1)
+            >= ink * PANEL_TEXT_LEAF_FRAC then
         return
     end
     table.insert(out, { x = x0, y = y0, w = w, h = h, edges = edges })
@@ -1528,7 +1551,7 @@ end
 local function segment(map)
     stripEdgeBars(map)
     local min_dimension = math.min(map.w, map.h)
-    local bodies, small_ink = collectBodies(map)
+    local bodies, small_ink, small_mask = collectBodies(map)
     local text_page = map.ink > 0
         and small_ink >= map.ink * PANEL_TEXT_INK_FRAC
         and (small_ink >= map.ink * PANEL_TEXT_BORDER_SMALL_FRAC
@@ -1546,6 +1569,9 @@ local function segment(map)
         slope_hint = nil,
         thick_found = false,
         bodies = bodies,
+        small_mask = small_mask,
+        map_w = map.w,
+        map_area = map.w * map.h,
     }
 
     local cells = {}
