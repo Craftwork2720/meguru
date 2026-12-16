@@ -858,6 +858,23 @@ def _t(depth, *a):
         print("  " * depth + "| " + " ".join(str(v) for v in a))
 
 
+def inside_side_frames(data, left, right, top, bottom, row_start, row_stop):
+    """A side frame crossing an empty row marks panel interior white, not a gap."""
+    h, w = data.shape
+
+    def has_line(direction):
+        for d in range(1, 9):
+            x = left - d if direction < 0 else right + d
+            if 0 <= x < w:
+                if all(data[y][x] for y in range(row_start, row_stop + 1)):
+                    count = sum(1 for y in range(top, bottom + 1) if data[y][x])
+                    if count >= (bottom - top + 1) * 0.75:
+                        return True
+        return False
+
+    return has_line(-1) and has_line(1)
+
+
 def cut(data, x0, y0, x1, y1, edges, depth, ctx, out):
     if x1 < x0 or y1 < y0 or len(out) >= PANEL_MAX_PANELS:
         return
@@ -904,6 +921,9 @@ def cut(data, x0, y0, x1, y1, edges, depth, ctx, out):
                       f"{col_hit['x']},{col_hit['y']} {col_hit['w']}x{col_hit['h']}")
         row_ok = row_len > 0 and not row_hit
         col_ok = col_len > 0 and not col_hit
+        if row_ok and inside_side_frames(data, left, right, top, bottom,
+                                         row[0], row[1]):
+            row_ok = False
         _t(depth, f"  straight rows={row[0]}..{row[1]} len={row_len}"
                   f"  cols={col[0]}..{col[1]} len={col_len}")
         if row_ok and (not col_ok or row_len >= col_len):

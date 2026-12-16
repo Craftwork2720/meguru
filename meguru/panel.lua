@@ -1084,6 +1084,38 @@ local function emitLeaf(x0, y0, x1, y1, ink, ctx, out, edges)
     table.insert(out, { x = x0, y = y0, w = w, h = h, edges = edges })
 end
 
+-- A side frame crossing an empty row marks panel interior white, not a gap.
+local function insideSideFrames(map, left, right, top, bottom, row_start, row_stop)
+    local data, width = map.data, map.w
+    local function hasLine(dir)
+        for d = 1, 8 do
+            local x = dir < 0 and left - d or right + d
+            if x >= 0 and x < width then
+                local crosses = true
+                for y = row_start, row_stop do
+                    if data[y * width + x] ~= 1 then
+                        crosses = false
+                        break
+                    end
+                end
+                if crosses then
+                    local count = 0
+                    for y = top, bottom do
+                        if data[y * width + x] == 1 then
+                            count = count + 1
+                        end
+                    end
+                    if count >= (bottom - top + 1) * 0.75 then
+                        return true
+                    end
+                end
+            end
+        end
+        return false
+    end
+    return hasLine(-1) and hasLine(1)
+end
+
 local function cut(map, x0, y0, x1, y1, edges, depth, ctx, out)
     if x1 < x0 or y1 < y0 or #out >= PANEL_MAX_PANELS then
         return
@@ -1132,6 +1164,10 @@ local function cut(map, x0, y0, x1, y1, edges, depth, ctx, out)
             and blocked(ctx, col_start, col_stop, top, bottom, "cols")
         local row_ok = row_length > 0 and not row_hit
         local col_ok = col_length > 0 and not col_hit
+        if row_ok and insideSideFrames(map, left, right, top, bottom,
+                row_start, row_stop) then
+            row_ok = false
+        end
         if row_ok and (not col_ok or row_length >= col_length) then
             cut(map, left, top, right, row_start - 1,
                 { l = el, r = er, t = et, bo = { a = row_start - 1, b = 0 } },

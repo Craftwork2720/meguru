@@ -529,6 +529,15 @@ and merging is the one failure a veto cannot make worse. The rule is kept for th
 reason the containment filter is kept — it guards an invariant this sample does not
 happen to exercise — and the drawn page above is the evidence that it lives.
 
+**An empty row between side frames is panel interior, not a gutter.** A drawn-line cut
+removes the border line it cuts on, so a child may no longer contain the panel's vertical
+borders; a white gap inside a tall panel then reads as a full-width empty row.
+`insideSideFrames` refuses the horizontal cut when an ink column just outside each side of
+the region (within 8 cells) crosses the whole empty band and ink covers at least 75% of
+the region height; a real stacked gutter has the side frame interrupted at the band
+(chapter 197615 p138's tall right panel stays whole, and chapter 171468 and random counts
+are unchanged).
+
 **A drawn border is a separator when it is a sharp thin ink band across the region.**
 `lineBands` takes projection peaks at `PANEL_LINE_SUPPORT` (0.85 of the region span) whose
 neighbours fall below 85% of the peak (`PANEL_LINE_SHARP`) and whose thickness is at most
