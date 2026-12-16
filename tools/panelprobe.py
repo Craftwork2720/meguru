@@ -83,6 +83,9 @@ PANEL_LINE_MAX_THICK = 6
 PANEL_THICK_LINE_MIN = 4
 PANEL_THICK_LINE_MAX = 20
 PANEL_THICK_LINE_SUPPORT = 0.97
+PANEL_EDGE_BAR_MIN = 8
+PANEL_EDGE_BAR_LUMA = 96
+PANEL_EDGE_BAR_DARK = 0.85
 PANEL_LINE_LIGHT = 0.40
 PANEL_LINE_CHILD_INK = 0.06
 # A narrow strip stranded at the page edge is margin, not a panel.
@@ -333,6 +336,7 @@ class Ctx:
         self.lines = 0
         self.disable_lines = False
         self.thick_found = False
+        self.dark = None
 
 
 def project(data, x0, y0, x1, y1, rows, cols):
@@ -577,21 +581,21 @@ def edge_strip(ctx, axis, frm, to, left, top, right, bottom):
     return False
 
 
-def strip_edge_bars(data):
+def strip_edge_bars(data, dark):
     h, w = data.shape
     lw = 0
-    while lw < w and data[:, lw].all():
+    while lw < w and dark_column(data, dark, lw, 0, h - 1):
         lw += 1
     rw = 0
-    while rw < w and data[:, w - 1 - rw].all():
+    while rw < w and dark_column(data, dark, w - 1 - rw, 0, h - 1):
         rw += 1
     th = 0
-    while th < h and data[th, :].all():
+    while th < h and dark_row(data, dark, th, 0, w - 1):
         th += 1
     bh = 0
-    while bh < h and data[h - 1 - bh, :].all():
+    while bh < h and dark_row(data, dark, h - 1 - bh, 0, w - 1):
         bh += 1
-    if lw >= 2 or rw >= 2 or th >= 2 or bh >= 2:
+    if lw >= PANEL_EDGE_BAR_MIN or rw >= PANEL_EDGE_BAR_MIN or th >= PANEL_EDGE_BAR_MIN or bh >= PANEL_EDGE_BAR_MIN:
         if lw:
             data[:, :lw] = 0
         if rw:
@@ -601,6 +605,60 @@ def strip_edge_bars(data):
         if bh:
             data[h - bh:, :] = 0
         return lw, rw, th, bh
+    return None
+
+
+def dark_column(data, dark, x, top, bottom):
+    dark_count = 0
+    for y in range(top, bottom + 1):
+        if not data[y][x]:
+            return False
+        if dark[y][x]:
+            dark_count += 1
+    return dark_count >= (bottom - top + 1) * PANEL_EDGE_BAR_DARK
+
+
+def dark_row(data, dark, y, left, right):
+    dark_count = 0
+    for x in range(left, right + 1):
+        if not data[y][x]:
+            return False
+        if dark[y][x]:
+            dark_count += 1
+    return dark_count >= (right - left + 1) * PANEL_EDGE_BAR_DARK
+
+
+def trim_edge_bars(data, dark, left, top, right, bottom):
+    h, w = data.shape
+    changed = False
+    if left == 0:
+        k = 0
+        while k < right - left and dark_column(data, dark, k, top, bottom):
+            k += 1
+        if k >= PANEL_EDGE_BAR_MIN:
+            left, changed = k, True
+    if right == w - 1:
+        k = 0
+        while k < right - left and dark_column(
+                data, dark, w - 1 - k, top, bottom):
+            k += 1
+        if k >= PANEL_EDGE_BAR_MIN:
+            right, changed = w - 1 - k, True
+    if top == 0:
+        k = 0
+        while k < bottom - top and dark_row(data, dark, top + k, left, right):
+            k += 1
+        if k >= PANEL_EDGE_BAR_MIN:
+            top, changed = k, True
+    if bottom == h - 1:
+        k = 0
+        while k < bottom - top and dark_row(
+                data, dark, h - 1 - k, left, right):
+            k += 1
+        if k >= PANEL_EDGE_BAR_MIN:
+            bottom, changed = h - 1 - k, True
+    if changed:
+        return left, top, right, bottom
     return None
 
 
@@ -808,6 +866,12 @@ def cut(data, x0, y0, x1, y1, edges, depth, ctx, out):
     left, right = trim_range(ctx.cols, x0, x1)
     if bottom < top or right < left:
         return
+    bars = trim_edge_bars(data, ctx.dark, left, top, right, bottom)
+    if bars:
+        left, top, right, bottom = bars
+        project(data, left, top, right, bottom, ctx.rows, ctx.cols)
+        top, bottom = trim_range(ctx.rows, top, bottom)
+        left, right = trim_range(ctx.cols, left, right)
     region_ink = sum(ctx.rows[top:bottom + 1])
     el = edges["l"] if left == x0 else (left, 0.0)
     er = edges["r"] if right == x1 else (right, 0.0)
@@ -1067,11 +1131,13 @@ def detect(path):
     ink = int(data.sum())
     print(f"native {native_w}x{native_h}  scan {sw}x{sh}  bg={bg}  "
           f"ink={ink} ({100.0*ink/(sw*sh):.1f}%)")
-    bars = strip_edge_bars(data)
+    dark = L <= PANEL_EDGE_BAR_LUMA
+    bars = strip_edge_bars(data, dark)
     if bars:
         print(f"edge bars l={bars[0]} r={bars[1]} t={bars[2]} b={bars[3]}")
 
     ctx = Ctx(sw, sh)
+    ctx.dark = dark
     ctx.sliver_ink = int(ink * PANEL_SLIVER_INK_FRAC)
     ctx.disable_lines = page_has_hatching(data)
     print(f"min_side={ctx.min_side} min_area={ctx.min_area} "

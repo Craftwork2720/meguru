@@ -551,17 +551,21 @@ p111 2→3, p125 1→2 and p145 1→3 (p081, p082, p086, p089, p091, p094 and p1
 the same pages later in the chapter). The reference pages of `docs/development.md` keep
 their six leaves.
 
-**Solid ink bars at a page edge and between panels.** Before the cut, a full-height
+**Solid dark bars at a page edge and between panels.** Before the cut, a full-height
 column bar or full-width row bar touching a page edge (two or more cells deep, every
-cell ink) is cleared from the map: it is the scan's black margin, and left in it keeps
-every row non-empty and connects every panel into one body. A full-span solid bar
-inside the page is a thick border (`thickRuns`): 4 to 20 rows or columns at
-`PANEL_THICK_LINE_SUPPORT` (0.97) of the region span, with at least one neighbour below
-`PANEL_LINE_SHARP` of the bar's peak so a black column of artwork is not one. Once a
-thick bar has cut a node, its descendants keep only the thick-bar pass: straight
-gutters (a white column inside an illustration), shear and thin lines are not tried
-there. On chapter 170156 p134 this gives 4 panels (top, middle, bottom-left,
-bottom-right), chapter 171468 p048/p081 1→3, and the edge bar is trimmed off p049/p082.
+cell ink, at least 85% of cells at luma ≤ 96) is cleared from the map: it is the scan's
+black margin, and left in it keeps every row non-empty and connects every panel into
+one body. The same test runs per cut node against its own region (`PANEL_EDGE_BAR_MIN`,
+4 cells): a black bar exposed at an edge by a split is trimmed from the leaf's box
+without touching the map, while a dark halftone at an edge stays because its luma is
+too high. A full-span dark bar inside the page is a thick border (`thickRuns`): 4 to 20
+rows or columns at `PANEL_THICK_LINE_SUPPORT` (0.97) of the region span, with at least
+one neighbour below `PANEL_LINE_SHARP` of the bar's peak so a black column of artwork is
+not one. Once a thick bar has cut a node, its descendants keep only the thick-bar pass:
+straight gutters (a white column inside an illustration), shear and thin lines are not
+tried there. On chapter 170156 p134 this gives 4 panels (top, middle, bottom-left,
+bottom-right, the last ending at its black right margin), chapter 171468 p048/p081 1→3,
+and the edge bar is trimmed off p049/p082.
 
 Also not ported: the comic border-stroke plane (`segment_border_split`), off in 1.3's
 own defaults and for a good reason — at map resolution a shared border between two

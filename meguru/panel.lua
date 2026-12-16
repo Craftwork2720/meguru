@@ -84,6 +84,9 @@ local PANEL_LINE_MAX_THICK = 6
 local PANEL_THICK_LINE_MIN = 4
 local PANEL_THICK_LINE_MAX = 20
 local PANEL_THICK_LINE_SUPPORT = 0.97
+local PANEL_EDGE_BAR_MIN = 8
+local PANEL_EDGE_BAR_LUMA = 96
+local PANEL_EDGE_BAR_DARK = 0.85
 local PANEL_LINE_LIGHT = 0.40
 local PANEL_LINE_CHILD_INK = 0.06
 -- A narrow strip stranded at the page edge is margin, not a panel.
@@ -199,6 +202,7 @@ local function buildInkMap(raster, bg, native_w, native_h)
         w = w,
         h = h,
         data = data,
+        luma = luma,
         ink = ink,
         bg = bg,
         native_w = native_w,
@@ -903,42 +907,55 @@ local function hatchKeep(bands)
     return keep
 end
 
+local function darkBarColumn(map, x, top, bottom)
+    local data, width, luma = map.data, map.w, map.luma
+    local dark_count = 0
+    for y = top, bottom do
+        if data[y * width + x] ~= 1 then
+            return false
+        end
+        if luma(y, x) <= PANEL_EDGE_BAR_LUMA then
+            dark_count = dark_count + 1
+        end
+    end
+    return dark_count >= (bottom - top + 1) * PANEL_EDGE_BAR_DARK
+end
+
+local function darkBarRow(map, y, left, right)
+    local data, width, luma = map.data, map.w, map.luma
+    local base = y * width
+    local dark_count = 0
+    for x = left, right do
+        if data[base + x] ~= 1 then
+            return false
+        end
+        if luma(y, x) <= PANEL_EDGE_BAR_LUMA then
+            dark_count = dark_count + 1
+        end
+    end
+    return dark_count >= (right - left + 1) * PANEL_EDGE_BAR_DARK
+end
+
 local function stripEdgeBars(map)
     local data, width, height = map.data, map.w, map.h
-    local function colAll(x)
-        for y = 0, height - 1 do
-            if data[y * width + x] ~= 1 then
-                return false
-            end
-        end
-        return true
-    end
-    local function rowAll(y)
-        local base = y * width
-        for x = 0, width - 1 do
-            if data[base + x] ~= 1 then
-                return false
-            end
-        end
-        return true
-    end
     local lw = 0
-    while lw < width and colAll(lw) do
+    while lw < width and darkBarColumn(map, lw, 0, height - 1) do
         lw = lw + 1
     end
     local rw = 0
-    while rw < width and colAll(width - 1 - rw) do
+    while rw < width and darkBarColumn(map, width - 1 - rw, 0, height - 1) do
         rw = rw + 1
     end
     local th = 0
-    while th < height and rowAll(th) do
+    while th < height and darkBarRow(map, th, 0, width - 1) do
         th = th + 1
     end
     local bh = 0
-    while bh < height and rowAll(height - 1 - bh) do
+    while bh < height and darkBarRow(map, height - 1 - bh, 0, width - 1) do
         bh = bh + 1
     end
-    if lw < 2 and rw < 2 and th < 2 and bh < 2 then
+    if lw < PANEL_EDGE_BAR_MIN and rw < PANEL_EDGE_BAR_MIN
+        and th < PANEL_EDGE_BAR_MIN and bh < PANEL_EDGE_BAR_MIN then
         return false
     end
     for y = 0, height - 1 do
@@ -963,6 +980,51 @@ local function stripEdgeBars(map)
         end
     end
     return true
+end
+
+local function trimEdgeBars(map, left, top, right, bottom)
+    local width, height = map.w, map.h
+    local changed = false
+    if left == 0 then
+        local k = 0
+        while k < right - left and darkBarColumn(map, k, top, bottom) do
+            k = k + 1
+        end
+        if k >= PANEL_EDGE_BAR_MIN then
+            left, changed = k, true
+        end
+    end
+    if right == width - 1 then
+        local k = 0
+        while k < right - left and darkBarColumn(map, width - 1 - k, top, bottom) do
+            k = k + 1
+        end
+        if k >= PANEL_EDGE_BAR_MIN then
+            right, changed = width - 1 - k, true
+        end
+    end
+    if top == 0 then
+        local k = 0
+        while k < bottom - top and darkBarRow(map, top + k, left, right) do
+            k = k + 1
+        end
+        if k >= PANEL_EDGE_BAR_MIN then
+            top, changed = k, true
+        end
+    end
+    if bottom == height - 1 then
+        local k = 0
+        while k < bottom - top and darkBarRow(map, height - 1 - k, left, right) do
+            k = k + 1
+        end
+        if k >= PANEL_EDGE_BAR_MIN then
+            bottom, changed = height - 1 - k, true
+        end
+    end
+    if changed then
+        return { left, top, right, bottom }
+    end
+    return nil
 end
 
 local function pageHasHatching(map)
@@ -1032,6 +1094,13 @@ local function cut(map, x0, y0, x1, y1, edges, depth, ctx, out)
     local left, right = trimRange(ctx.cols, x0, x1)
     if bottom < top or right < left then
         return -- region is entirely background
+    end
+    local bars = trimEdgeBars(map, left, top, right, bottom)
+    if bars then
+        left, top, right, bottom = bars[1], bars[2], bars[3], bars[4]
+        project(map, left, top, right, bottom, ctx.rows, ctx.cols)
+        top, bottom = trimRange(ctx.rows, top, bottom)
+        left, right = trimRange(ctx.cols, left, right)
     end
 
     local el = left == x0 and edges.l or { a = left, b = 0 }
