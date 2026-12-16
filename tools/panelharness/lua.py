@@ -71,9 +71,10 @@ def run_lua(pages, out_dir, luajit=None, manga=True):
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     repo = _repo_root()
+    plugin = repo / "meguru.koplugin"
     runner = Path(__file__).resolve().parent / "lua_runner.lua"
-    if not (repo / "meguru" / "panel.lua").is_file():
-        raise FileNotFoundError("panel.lua not found under %s" % repo)
+    if not (plugin / "meguru" / "panel.lua").is_file():
+        raise FileNotFoundError("panel.lua not found under %s" % plugin)
     mode, luajit_cmd = _find_luajit(luajit)
     records = {}
     with tempfile.TemporaryDirectory(prefix="panelharness_lua_") as tmp:
@@ -94,14 +95,14 @@ def run_lua(pages, out_dir, luajit=None, manga=True):
                 mf.write("%s\t%s\t%s\n" % (page, pgm_field, "1" if manga else "0"))
         if mode == "native":
             cmd = list(luajit_cmd) + [
-                str(runner), "--repo", str(repo), "--manifest", str(manifest),
+                str(runner), "--repo", str(plugin), "--manifest", str(manifest),
                 "--out", str(result_file)]
             proc = subprocess.run(cmd, capture_output=True, text=True,
                                   encoding="utf-8", errors="replace")
         else:
             command = "cd /usr/lib/koreader && %s %s --repo %s --manifest %s --out %s" % (
                 shlex.quote(luajit_cmd), shlex.quote(_wsl_path(runner)),
-                shlex.quote(_wsl_path(repo)), shlex.quote(_wsl_path(manifest)),
+                shlex.quote(_wsl_path(plugin)), shlex.quote(_wsl_path(manifest)),
                 shlex.quote(_wsl_path(result_file)))
             proc = subprocess.run(
                 ["wsl", "bash", "-lc", command], capture_output=True, text=True,

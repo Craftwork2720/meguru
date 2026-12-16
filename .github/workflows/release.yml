@@ -58,7 +58,7 @@ jobs:
       - name: Check that _meta.lua version matches the tag
         run: |
           tag_version="${GITHUB_REF_NAME#v}"
-          meta_version=$(grep -oP 'version\s*=\s*"\K[^"]+' _meta.lua)
+          meta_version=$(grep -oP 'version\s*=\s*"\K[^"]+' meguru.koplugin/_meta.lua)
           echo "Tag version:       $tag_version"
           echo "_meta.lua version: $meta_version"
           if [ -z "$meta_version" ]; then
@@ -70,30 +70,42 @@ jobs:
             exit 1
           fi
 
-      # The repository root *is* the plugin, so the archive has to be staged to
-      # get a top-level `meguru.koplugin/` -- the updater extracts into the
-      # plugins directory and expects to find the folder inside. Staging is
-      # also what keeps the developer material out: zipping the root would ship
-      # CLAUDE.md (160 KB), PROTOCOL.md, tools/ and docs/ to every device.
+      # `meguru.koplugin/` is the archive's top-level folder; the updater
+      # extracts into the plugins directory and expects to find it inside.
+      # Staging adds the repository LICENSE, which lives outside the plugin
+      # folder because the zip is a distribution of AGPL-licensed code.
       #
-      # `assets/` must be in here -- meguru/rowcover reads the series-row
-      # artwork through Paths.asset. LICENSE is in here because the zip is a
-      # distribution of AGPL-licensed code.
+      # `assets/` travels inside the plugin folder -- meguru/rowcover reads the
+      # series-row artwork through Paths.asset.
       #
-      # `libs/` too: it is the vendored moiré filter (meguru/derainbow loads it
-      # through Paths.lib), and shipping it is the whole reason the Derainbow
-      # row no longer needs derainbowify.koplugin installed. Its own LICENSE
-      # travels inside that directory -- GPL-3.0 terms for GPL-3.0 binaries,
-      # which is not the same file as the AGPL one at the root.
+      # `libs/` travels there too: it is the vendored moiré filter
+      # (meguru/derainbow loads it through Paths.lib), and shipping it is the
+      # whole reason the Derainbow row no longer needs derainbowify.koplugin
+      # installed. Its own LICENSE travels inside that directory -- GPL-3.0
+      # terms for GPL-3.0 binaries, not the AGPL file at the repository root.
       - name: Build plugin zip
         run: |
           stage="$RUNNER_TEMP/stage"
-          mkdir -p "$stage/meguru.koplugin"
-          cp -r _meta.lua main.lua LICENSE libs assets meguru "$stage/meguru.koplugin/"
+          rm -rf "$stage"
+          mkdir -p "$stage"
+          cp -r meguru.koplugin "$stage/meguru.koplugin"
+          cp LICENSE "$stage/meguru.koplugin/LICENSE"
           cd "$stage"
           zip -r "$GITHUB_WORKSPACE/meguru.koplugin.zip" meguru.koplugin \
             -x "*.git*" -x "*/.DS_Store"
-          unzip -l "$GITHUB_WORKSPACE/meguru.koplugin.zip"
+          entries=$(unzip -Z1 "$GITHUB_WORKSPACE/meguru.koplugin.zip")
+          echo "$entries"
+          if grep -qv '^meguru\.koplugin/' <<< "$entries"; then
+            echo "::error::every archive entry must live under meguru.koplugin/"
+            exit 1
+          fi
+          for path in main.lua _meta.lua meguru/updater.lua meguru/net.lua \
+            assets/meguru-this-series.png libs/moire_filter-kobo.so libs/LICENSE LICENSE; do
+            if ! grep -qx "meguru.koplugin/$path" <<< "$entries"; then
+              echo "::error::release archive is missing meguru.koplugin/$path"
+              exit 1
+            fi
+          done
 
       - name: Create release
         # v3 is only the Node 24 runtime move; `files` and

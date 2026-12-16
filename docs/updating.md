@@ -61,15 +61,15 @@ hand. **The updater is the one component an update cannot fix**, which is the
 whole argument for testing this path on a device before tagging rather than
 after.
 
-**The archive is staged to get its `meguru.koplugin/` prefix, and staging is
-also what keeps the developer material out.** The repository root *is* the
-plugin — `main.lua`, `_meta.lua`, `meguru/`, `assets/` and `libs/` are at the top
-level, where pagenumbercrop has them a directory down — so zipping the root would
-leave every file at the archive's top level, and would ship `CLAUDE.md`,
-`PROTOCOL.md`, `tools/` and `docs/` to every device. `assets/` has to be in the
-staged copy (`meguru/rowcover` reads it through `Paths.asset`), and so do `libs/`
-(`meguru/derainbow` loads the moiré filter's libraries from it) and `LICENSE`,
-because the zip is a distribution of AGPL-licensed code.
+**The plugin source is one folder, `meguru.koplugin/`, which supplies the
+archive's top-level prefix.** `main.lua`, `_meta.lua`, `meguru/`, `assets/` and
+`libs/` live inside it; `CLAUDE.md`, `PROTOCOL.md`, `tools/`, `docs/` and
+`manifest.json` stay outside and never enter the archive. Staging adds the
+repository's `LICENSE` at the archive's plugin root, because the zip is a
+distribution of AGPL-licensed code. `assets/` stays inside the plugin folder
+(`meguru/rowcover` reads it through `Paths.asset`), and so does `libs/`
+(`meguru/derainbow` loads the moiré filter's libraries from it, with its own
+GPL-3.0 `libs/LICENSE` alongside).
 
 ### Installing one
 

@@ -10,7 +10,8 @@ behaviour reference and fallback.
 - Lua 5.1 / LuaJIT only: no `//`, no bitwise operators, no `goto`.
 - No test framework, no linter. Run `python tools/check.py` after every change.
   Behaviour is verified manually on the device.
-- `meguru.koplugin` and KOReader's `plugins/opds.koplugin` are read only.
+- The predecessor plugin `meguru.koplugin` and KOReader's `plugins/opds.koplugin`
+  are read only.
 - Reuse KOReader machinery (`LuaSettings`, `DocSettings`, `DocumentRegistry`,
   opds.koplugin) instead of rebuilding it.
 - Always `require("meguru/x")`, never `require("meguru.x")` (two `package.loaded` keys).
@@ -19,14 +20,15 @@ behaviour reference and fallback.
 ## Layout
 
 ```
-main.lua            plugin class: provider registration, menu dispatch, reader install
-meguru/             core modules (paths, fs, settings, net, feed, marker, pse, panel, ...)
-meguru/driver/      per-server drivers: base, suwayomi, kavita, komga
-meguru/doc/         Document subclass, image decoding, per-book defaults
-meguru/ui/          open, reader, panelzoom, info, menu, catalog
-assets/             optional artwork and tab icons
-libs/               vendored moire filter (not ours, unmodified, pinned; see libs/README.md)
-tools/check.py      automated guard, not part of the plugin
+meguru.koplugin/            plugin source, installed as one folder
+meguru.koplugin/main.lua    plugin class: provider registration, menu dispatch, reader install
+meguru.koplugin/meguru/     core modules (paths, fs, settings, net, feed, marker, pse, panel, ...)
+meguru.koplugin/meguru/driver/  per-server drivers: base, suwayomi, kavita, komga
+meguru.koplugin/meguru/doc/     Document subclass, image decoding, per-book defaults
+meguru.koplugin/meguru/ui/      open, reader, panelzoom, info, menu, catalog
+meguru.koplugin/assets/     optional artwork and tab icons
+meguru.koplugin/libs/       vendored moire filter (not ours; see libs/README.md)
+tools/check.py              automated guard, not part of the plugin
 ```
 
 Not yet written: `driver/generic.lua`. An unrecognised server has no driver.
@@ -39,7 +41,7 @@ Not yet written: `driver/generic.lua`. An unrecognised server has no driver.
 - Only markers are written to disk, plus `.cover.jpg` from `meguru/seriescover` and
   the series' own `.meguru-series.lua` from `meguru/seriesstate`.
 - Reading position is sent to the server for Komga only, and is opt-out per server.
-- Never modify `libs/` by hand.
+- Never modify `meguru.koplugin/libs/` by hand.
 
 ## Docs
 
@@ -96,7 +98,7 @@ task files to the repo.
 
 The version lives in two files, and both are load-bearing:
 
-- `_meta.lua`'s `version` must equal the tag (minus the `v`); the release workflow
+- `meguru.koplugin/_meta.lua`'s `version` must equal the tag (minus the `v`); the release workflow
   fails otherwise, and the updater compares releases against it. A hyphen makes
   the tag a prerelease that `/releases/latest` skips, which is what dev builds use.
 - `manifest.json`'s `packages[].version` is what ZenPM compares against the
@@ -105,7 +107,7 @@ The version lives in two files, and both are load-bearing:
   a dev version there makes ZenPM download the stable zip and record it as the
   dev version.
 
-Bump `_meta.lua` before tagging. Bump `manifest.json` after the stable release is
+Bump `meguru.koplugin/_meta.lua` before tagging. Bump `manifest.json` after the stable release is
 published, to the same version. A stable release must end with the two equal.
 
 ## Commits

@@ -151,7 +151,7 @@ comma where a statement ends — `help_text = _("…"),` under an `if`, copied f
 table-constructor style — is a syntax error that block balance cannot see, and the
 plugin then fails to load *whole*, which is the failure the passes exist to prevent.
 With a Lua at hand (WSL has KOReader's, `/usr/lib/koreader/luajit`) the check that does
-parse is one line per touched file: `luajit -e 'assert(loadfile("meguru/ui/menu.lua"))'`.
+parse is one line per touched file: `luajit -e 'assert(loadfile("meguru.koplugin/meguru/ui/menu.lua"))'`.
 Run it over everything a change touched before the tree goes to a device.
 
 A Python mirror of Lua logic models values, not Lua's evaluation rules, and the
@@ -165,7 +165,7 @@ integer division or bitwise operators under 5.1.
 
 ### Panel harness
 
-`tools/panelharness/` runs `meguru/panel.lua` through LuaJIT outside KOReader
+`tools/panelharness/` runs `meguru.koplugin/meguru/panel.lua` through LuaJIT outside KOReader
 (stubbing `ui/renderimage` and `meguru/doc/image`) and diffs two Lua result
 directories. Install Python dependencies (`tools/panelharness/requirements.txt`)
 in the interpreter used for the harness; LuaJIT is taken from `--luajit`, `LUAJIT`,
@@ -174,7 +174,7 @@ PATH, or WSL `/usr/lib/koreader/luajit`.
 ```sh
 python tools/panelharness/run.py lua --input pages_folder --out out/lua
 python tools/panelharness/run.py lua --sets sets.json --out out/lua_before
-# edit meguru/panel.lua, then:
+# edit meguru.koplugin/meguru/panel.lua, then:
 python tools/panelharness/run.py lua --sets sets.json --out out/lua
 python tools/panelharness/run.py diff --baseline out/lua_before --current out/lua --sets sets.json --out out/diff
 ```
@@ -204,7 +204,7 @@ the suffix to get the plugin name, so `plugins/meguru/` is invisible. On this ma
 it is a junction, not a copy, so the repository stays the single source of truth:
 
 ```
-cmd /c mklink /J "<koreader>\plugins\meguru.koplugin" "C:\dev\projects\meguru"
+cmd /c mklink /J "<koreader>\plugins\meguru.koplugin" "C:\dev\projects\meguru\meguru.koplugin"
 ```
 
 **A plugin's own `require` of `opdsbrowser` or `opdsparser` must be lazy, at the call

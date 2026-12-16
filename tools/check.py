@@ -64,7 +64,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SRC = ROOT / "meguru"
+PLUGIN = ROOT / "meguru.koplugin"
+SRC = PLUGIN / "meguru"
 
 # --------------------------------------------------------------------------
 # Stripping: comments and string literals must not take part in either check,
@@ -735,7 +736,7 @@ def check_marker_fields(fields):
         return ["tools/check.py: could not read Marker.new -- "
                 "this check has gone stale"]
     errors = []
-    files = sorted(SRC.rglob("*.lua")) + [ROOT / "main.lua"]
+    files = sorted(SRC.rglob("*.lua")) + [PLUGIN / "main.lua"]
     for lua in files:
         rel = lua.relative_to(ROOT)
         src = strip(lua.read_text(encoding="utf-8"))
@@ -795,7 +796,7 @@ def check_series_context(fields):
         return ["tools/check.py: could not read Marker.seriesContext -- "
                 "this check has gone stale"]
     errors = []
-    files = sorted(SRC.rglob("*.lua")) + [ROOT / "main.lua"]
+    files = sorted(SRC.rglob("*.lua")) + [PLUGIN / "main.lua"]
     for lua in files:
         rel = lua.relative_to(ROOT)
         src = strip(lua.read_text(encoding="utf-8"))
@@ -1019,7 +1020,7 @@ def check_widget_fields(path, text):
 def main():
     members, by_stem, stems = module_members()
     all_errors = []
-    files = sorted(SRC.rglob("*.lua")) + [ROOT / "main.lua"]
+    files = sorted(SRC.rglob("*.lua")) + [PLUGIN / "main.lua"]
     for lua in files:
         raw = lua.read_text(encoding="utf-8")
         text = strip(raw)
