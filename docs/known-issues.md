@@ -190,9 +190,10 @@ Part of the design record; [CLAUDE.md](../CLAUDE.md) is the map.
     may carry `PANEL_GUTTER_INK_RATIO` of its full span (about two cells), a slanted one
     `PANEL_SHEAR_INK_RATIO` on the half-sampled projection (about one cell) — and that
     asymmetry is why a slanted separation is missed more often than a square one. The
-    first rungs are 0.005 and 0.010 so sub-degree skew is searched, and one sampled ink
-    cell is forgiven so a bubble crossing the gap does not hide it (chapter 185471
-    p135); two cells still fail, and the arithmetic argument is in `meguru/panel`.
+    ladder runs in 0.0025 rungs from 0.005 to 0.015 so sub-degree skew is searched,
+    and one sampled ink cell is forgiven so a bubble crossing the gap does not hide it
+    (chapter 185471 p135/p144); two cells still fail, and the arithmetic argument is
+    in `meguru/panel`.
   - **Thickness was the blocker, and is fixed** — the `min_gutter` change recorded under
     "The sequence" above. Three of the five failing nodes had a line already under the
     ink threshold, refused for being *one* line where `min_gutter` wanted two.

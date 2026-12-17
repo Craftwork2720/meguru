@@ -366,21 +366,24 @@ region's own edge is **not a separator** but a residual band left by the parent'
 it ends the search instead of being re-taken — the rule that stops a child from overwriting
 the line its parent gave it.
 
-**The ladder starts at 0.005 and 0.010, then steps by 0.015 — and the step was 0.035
-once.** A reader reported that panels separated by a *slanted* gap merge more often
-than square ones, and that is the shear's own arithmetic: `floor(slope * (x - xmid) +
-0.5)` means a ladder half a step off the true angle walks the gap across the region,
-and at 0.035 the drift over a 480-cell width is up to 8 cells. A separator two cells
-thick then spreads over three or four projected lines and none is empty enough for
-the shear's allowance. The measurement, on the second chapter: a 0.005 step — six
-times the work — gives the *identical* panel count on every page tried, so 0.015 is
-not a compromise; the finer ladder moves one page (its 35, 3 panels to 4) and nothing
-else, including the first chapter's reference page at 6 panels, whose tier separator
-sits at 0.115 and is therefore nearer the 0.120 rung than 0.105. The first two rungs
-cover sub-degree skew: chapter 185471 p135's bottom separator is tilted about 0.009
-(0.5°) and crossed by speech bubbles, so no straight row is empty (minimum 3% ink),
-and the 0.015 rung drifts out of the trough; 0.010 plus one allowed sampled ink cell
-finds the sixth panel.
+**The ladder runs in 0.0025 rungs from 0.005 to 0.015, then steps by 0.015 — and the
+step was 0.035 once.** A reader reported that panels separated by a *slanted* gap
+merge more often than square ones, and that is the shear's own arithmetic:
+`floor(slope * (x - xmid) + 0.5)` means a ladder half a step off the true angle walks
+the gap across the region, and at 0.035 the drift over a 480-cell width is up to 8
+cells. A separator two cells thick then spreads over three or four projected lines
+and none is empty enough for the shear's allowance. The measurement, on the second
+chapter: a 0.005 step — six times the work — gives the *identical* panel count on
+every page tried, so 0.015 is not a compromise; the finer ladder moves one page (its
+35, 3 panels to 4) and nothing else, including the first chapter's reference page at
+6 panels, whose tier separator sits at 0.115 and is therefore nearer the 0.120 rung
+than 0.105. The 0.005–0.015 rungs cover sub-degree skew: chapter 185471 p135's bottom
+separator is tilted about 0.009 (0.5°) and crossed by speech bubbles, so no straight
+row is empty (minimum 3% ink), and the 0.015 rung drifts out of the trough; 0.010
+plus one allowed sampled ink cell finds the sixth panel. Chapter 185471 p144 has a
+tilted vertical gutter near 0.007 (0.0075 rung) and page 22936-214568 p057 has column
+separators near 0.012 (0.0125 rung). The ladder starts at 0.005 rather than 0.0025:
+the 0.0025 rung split a back-cover synopsis through its pale artwork.
 
 **Handing both children the whole projected band is what this replaced, and it is the
 worst defect this detector has had.** Widening the run by `drift` at each end gives the
