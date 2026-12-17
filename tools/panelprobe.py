@@ -42,6 +42,7 @@ PANEL_SCAN_MAX_CELLS = 1200000
 PANEL_INK_DELTA = 40
 PANEL_BG_RING_FRAC = 0.01
 PANEL_BG_MID_LO, PANEL_BG_MID_HI = 32, 224
+PANEL_BG_DARK_MODE_FRAC = 0.20
 PANEL_SEPARATOR_MIN_LUMA = 245
 PANEL_SEPARATOR_FRAC = 0.80
 PANEL_SEPARATOR_EDGE_FRAC = 0.03
@@ -49,6 +50,8 @@ PANEL_SEPARATOR_EDGE_FRAC = 0.03
 PANEL_DARK_BG_LUMA = 128
 PANEL_DARK_FRAME_CELLS = 1
 PANEL_GUTTER_INK_RATIO = 0.005
+PANEL_DARK_GUTTER_INK_RATIO = 0.05
+PANEL_DARK_VETO_SIDES = 3
 PANEL_GUTTER_RATIO = 0.004
 PANEL_MIN_SIDE_FRAC = 0.03
 PANEL_MIN_AREA_FRAC = 0.005
@@ -83,6 +86,8 @@ PANEL_TEXT_INK_FRAC = 0.40
 PANEL_TEXT_BORDER_FRAC = 0.60
 PANEL_TEXT_BORDER_SMALL_FRAC = 0.60
 PANEL_TEXT_LEAF_FRAC = 0.90
+PANEL_TEXT_CHILD_FRAC = 0.55
+PANEL_TEXT_CHILD_AREA_FRAC = 0.35
 PANEL_SPARSE_INK_FRAC = 0.15
 # A drawn panel border is a thin ink band standing out of its neighbours.
 PANEL_LINE_SUPPORT = 0.85
@@ -100,7 +105,7 @@ PANEL_EDGE_BAR_DARK = 0.85
 PANEL_LINE_LIGHT = 0.40
 PANEL_LINE_CHILD_INK = 0.06
 # A narrow strip stranded at the page edge is margin, not a panel.
-PANEL_LINE_EDGE_STRIP = 0.10
+PANEL_LINE_EDGE_STRIP = 0.12
 # A line well inside a framed panel is artwork, not a border between panels.
 PANEL_LINE_FRAME_SIDES = 3
 PANEL_LINE_FRAME_MARGIN = 0.10
@@ -161,6 +166,10 @@ def background_for(L):
     mask[ring:h - ring, w - ring:] = True
     vals = np.clip(L[mask], 0, 255).astype(int)
     bins = np.bincount(vals, minlength=256)
+    mode = int(bins.argmax())
+    if (PANEL_BG_MID_LO <= mode < PANEL_DARK_BG_LUMA
+            and bins[mode] >= vals.size * PANEL_BG_DARK_MODE_FRAC):
+        return mode
     half = vals.size / 2
     cum = 0
     for v in range(256):
@@ -355,6 +364,7 @@ class Ctx:
         # took. Empty means no veto, which is the parent commit's behaviour.
         self.bodies = []
         self.small_mask = None
+        self.dark_bg = False
         self.vetoes = 0
         self.lines = 0
         self.disable_lines = False
@@ -873,6 +883,30 @@ def leaf_small_ink(mask, width, x0, y0, x1, y1):
     return count
 
 
+def sum_in(projection, frm, to):
+    return sum(projection[frm:to + 1])
+
+
+def line_child_is_text(ctx, x0, y0, x1, y1, ink, region_area):
+    area = (x1 - x0 + 1) * (y1 - y0 + 1)
+    if (ink > 0 and area < region_area * PANEL_TEXT_CHILD_AREA_FRAC
+            and leaf_small_ink(ctx.small_mask, ctx.w, x0, y0, x1, y1)
+            >= ink * PANEL_TEXT_CHILD_FRAC):
+        return True
+    return False
+
+
+def rect_child_is_text(data, ctx, x0, y0, x1, y1, region_area):
+    area = (x1 - x0 + 1) * (y1 - y0 + 1)
+    if area >= region_area * PANEL_TEXT_CHILD_AREA_FRAC:
+        return False
+    region = data[y0:y1 + 1, x0:x1 + 1]
+    mask = ctx.small_mask.reshape(data.shape)[y0:y1 + 1, x0:x1 + 1]
+    ink = int(region.sum())
+    small = int(mask[region.astype(bool)].sum())
+    return ink > 0 and small >= ink * PANEL_TEXT_CHILD_FRAC
+
+
 def emit_leaf(x0, y0, x1, y1, ink, ctx, out, edges):
     w, h = x1 - x0 + 1, y1 - y0 + 1
     if w < ctx.min_side or h < ctx.min_side or w * h < ctx.min_area:
@@ -1013,8 +1047,11 @@ def cut(data, x0, y0, x1, y1, edges, depth, ctx, out):
         # is the one thing a projection cannot tell from a separator, so the bodies
         # say it instead: a split whose band runs through a framed body's box is
         # refused, and the region is that panel rather than two of them.
-        row_hit = blocked(ctx, left, right, row[0], row[1], "rows") if row_len > 0 else None
-        col_hit = blocked(ctx, col[0], col[1], top, bottom, "cols") if col_len > 0 else None
+        straight_sides = PANEL_DARK_VETO_SIDES if ctx.dark_bg else None
+        row_hit = blocked(ctx, left, right, row[0], row[1], "rows",
+                          straight_sides) if row_len > 0 else None
+        col_hit = blocked(ctx, col[0], col[1], top, bottom, "cols",
+                          straight_sides) if col_len > 0 else None
         if row_hit:
             ctx.vetoes += 1
             _t(depth, f"  veto rows {row[0]}..{row[1]} runs through body "
@@ -1069,6 +1106,21 @@ def cut(data, x0, y0, x1, y1, edges, depth, ctx, out):
                         mean_in(ctx.cols, split + 1, right, span))
                 if child_ink < PANEL_SHEAR_CHILD_INK or shear_gap_wide(
                         data, axis, split, slope, left, top, right, bottom):
+                    r = None
+            if r:
+                axis, split = r
+                region_area = width * height
+                if axis == "cols":
+                    veto_text = (
+                        rect_child_is_text(data, ctx, left, top, split, bottom, region_area)
+                        or rect_child_is_text(data, ctx, split + 1, top, right, bottom,
+                                              region_area))
+                else:
+                    veto_text = (
+                        rect_child_is_text(data, ctx, left, top, right, split, region_area)
+                        or rect_child_is_text(data, ctx, left, split + 1, right, bottom,
+                                              region_area))
+                if veto_text:
                     r = None
             if r:
                 axis, split = r
@@ -1201,6 +1253,15 @@ def cut(data, x0, y0, x1, y1, edges, depth, ctx, out):
                 if background_band_ok(data, "h", pos, left, right,
                                       band["thick"]) < PANEL_LINE_LIGHT:
                     continue
+                region_area = width * height
+                if line_child_is_text(ctx, left, top, right, band["from"] - 1,
+                                      sum_in(ctx.rows, top, band["from"] - 1),
+                                      region_area):
+                    continue
+                if line_child_is_text(ctx, left, band["to"] + 1, right, bottom,
+                                      sum_in(ctx.rows, band["to"] + 1, bottom),
+                                      region_area):
+                    continue
                 if line_row is None or band["support"] > line_row["support"]:
                     line_row = band
             line_col = None
@@ -1224,6 +1285,15 @@ def cut(data, x0, y0, x1, y1, edges, depth, ctx, out):
                 pos = (band["from"] + band["to"]) // 2
                 if background_band_ok(data, "v", pos, top, bottom,
                                       band["thick"]) < PANEL_LINE_LIGHT:
+                    continue
+                region_area = width * height
+                if line_child_is_text(ctx, left, top, band["from"] - 1, bottom,
+                                      sum_in(ctx.cols, left, band["from"] - 1),
+                                      region_area):
+                    continue
+                if line_child_is_text(ctx, band["to"] + 1, top, right, bottom,
+                                      sum_in(ctx.cols, band["to"] + 1, right),
+                                      region_area):
                     continue
                 if line_col is None or band["support"] > line_col["support"]:
                     line_col = band
@@ -1288,6 +1358,9 @@ def detect(path):
 
     ctx = Ctx(sw, sh)
     ctx.dark = dark
+    ctx.dark_bg = bg < PANEL_DARK_BG_LUMA
+    ctx.ink_ratio = (PANEL_DARK_GUTTER_INK_RATIO if ctx.dark_bg
+                     else PANEL_GUTTER_INK_RATIO)
     ctx.sliver_ink = int(ink * PANEL_SLIVER_INK_FRAC)
     ctx.disable_lines = page_has_hatching(data)
     print(f"min_side={ctx.min_side} min_area={ctx.min_area} "

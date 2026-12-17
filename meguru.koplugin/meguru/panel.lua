@@ -16,6 +16,7 @@ local PANEL_INK_DELTA = 40
 local PANEL_BG_RING_FRAC = 0.01
 local PANEL_BG_MID_LO = 32
 local PANEL_BG_MID_HI = 224
+local PANEL_BG_DARK_MODE_FRAC = 0.20
 local PANEL_DARK_BG_LUMA = 128
 local PANEL_DARK_FRAME_CELLS = 1
 local PANEL_SEPARATOR_MIN_LUMA = 245
@@ -30,7 +31,10 @@ local PANEL_BODY_FRAME_TOL_FRAC = 0.003
 local PANEL_BODY_FRAME_MIN = 1
 
 local PANEL_GUTTER_INK_RATIO = 0.005
+local PANEL_DARK_GUTTER_INK_RATIO = 0.05
 local PANEL_GUTTER_RATIO = 0.004
+-- A dark gutter crossed by bright art merges the bodies of both panels.
+local PANEL_DARK_VETO_SIDES = 3
 
 local PANEL_MIN_SIDE_FRAC = 0.03
 local PANEL_MIN_AREA_FRAC = 0.005
@@ -87,6 +91,9 @@ local PANEL_TEXT_BORDER_FRAC = 0.60
 local PANEL_TEXT_BORDER_SMALL_FRAC = 0.60
 -- A leaf made almost only of tiny components is text, not a panel.
 local PANEL_TEXT_LEAF_FRAC = 0.90
+-- A narrow child made mostly of tiny components is a caption, not a panel.
+local PANEL_TEXT_CHILD_FRAC = 0.55
+local PANEL_TEXT_CHILD_AREA_FRAC = 0.35
 -- A page this empty without a long ink line is an illustration or cover, not panels.
 local PANEL_SPARSE_INK_FRAC = 0.15
 
@@ -108,7 +115,7 @@ local PANEL_EDGE_BAR_DARK = 0.85
 local PANEL_LINE_LIGHT = 0.40
 local PANEL_LINE_CHILD_INK = 0.06
 -- A narrow strip stranded at the page edge is margin, not a panel.
-local PANEL_LINE_EDGE_STRIP = 0.10
+local PANEL_LINE_EDGE_STRIP = 0.12
 -- A line well inside a framed panel is artwork, not a border between panels.
 local PANEL_LINE_FRAME_SIDES = 3
 local PANEL_LINE_FRAME_MARGIN = 0.10
@@ -187,6 +194,18 @@ local function backgroundFor(raster)
     end
     if total == 0 then
         return 255
+    end
+    local mode, best = 255, -1
+    for v = 0, 255 do
+        local n = bins[v] or 0
+        if n > best then
+            mode, best = v, n
+        end
+    end
+    -- A flat dark mode is the page background; pure black is usually artwork.
+    if mode >= PANEL_BG_MID_LO and mode < PANEL_DARK_BG_LUMA
+        and best >= total * PANEL_BG_DARK_MODE_FRAC then
+        return mode
     end
     local half = total / 2
     local seen = 0
@@ -1173,6 +1192,46 @@ local function leafSmallInk(mask, width, x0, y0, x1, y1)
     return count
 end
 
+local function sumIn(projection, from, to)
+    local total = 0
+    for index = from, to do
+        total = total + projection[index]
+    end
+    return total
+end
+
+local function lineChildIsText(ctx, x0, y0, x1, y1, ink, region_area)
+    local area = (x1 - x0 + 1) * (y1 - y0 + 1)
+    if ink > 0 and area < region_area * PANEL_TEXT_CHILD_AREA_FRAC
+        and leafSmallInk(ctx.small_mask, ctx.map_w, x0, y0, x1, y1)
+            >= ink * PANEL_TEXT_CHILD_FRAC then
+        return true
+    end
+    return false
+end
+
+local function rectChildIsText(map, ctx, x0, y0, x1, y1, region_area)
+    local area = (x1 - x0 + 1) * (y1 - y0 + 1)
+    if area >= region_area * PANEL_TEXT_CHILD_AREA_FRAC then
+        return false
+    end
+    local data, width, mask = map.data, map.w, ctx.small_mask
+    local ink, small = 0, 0
+    for y = y0, y1 do
+        local base = y * width
+        for x = x0, x1 do
+            local i = base + x
+            if data[i] == 1 then
+                ink = ink + 1
+                if mask[i] == 1 then
+                    small = small + 1
+                end
+            end
+        end
+    end
+    return ink > 0 and small >= ink * PANEL_TEXT_CHILD_FRAC
+end
+
 local function emitLeaf(x0, y0, x1, y1, ink, ctx, out, edges)
     local w = x1 - x0 + 1
     local h = y1 - y0 + 1
@@ -1269,10 +1328,11 @@ local function cut(map, x0, y0, x1, y1, edges, depth, ctx, out)
                 findWidestGutter(ctx.cols, left, right, height, ctx.ink_ratio, ctx.min_gutter)
         end
 
+        local straight_sides = ctx.dark_bg and PANEL_DARK_VETO_SIDES or nil
         local row_hit = row_length > 0
-            and blocked(ctx, left, right, row_start, row_stop, "rows")
+            and blocked(ctx, left, right, row_start, row_stop, "rows", straight_sides)
         local col_hit = col_length > 0
-            and blocked(ctx, col_start, col_stop, top, bottom, "cols")
+            and blocked(ctx, col_start, col_stop, top, bottom, "cols", straight_sides)
         local row_ok = row_length > 0 and not row_hit
         local col_ok = col_length > 0 and not col_hit
         if row_ok and insideSideFrames(map, left, right, top, bottom,
@@ -1324,6 +1384,20 @@ local function cut(map, x0, y0, x1, y1, edges, depth, ctx, out)
                 if child_ink < PANEL_SHEAR_CHILD_INK
                     or shearGapWide(map, axis, split, slope,
                         left, top, right, bottom) then
+                    axis = nil
+                end
+            end
+            if axis then
+                local region_area = width * height
+                local veto_text
+                if axis == "cols" then
+                    veto_text = rectChildIsText(map, ctx, left, top, split, bottom, region_area)
+                        or rectChildIsText(map, ctx, split + 1, top, right, bottom, region_area)
+                else
+                    veto_text = rectChildIsText(map, ctx, left, top, right, split, region_area)
+                        or rectChildIsText(map, ctx, left, split + 1, right, bottom, region_area)
+                end
+                if veto_text then
                     axis = nil
                 end
             end
@@ -1416,6 +1490,7 @@ local function cut(map, x0, y0, x1, y1, edges, depth, ctx, out)
                     depth + 1, ctx, out)
                 return
             end
+            local region_area = width * height
             local line_row
             for _, band in ipairs(hatchKeep(lineBands(ctx.rows, top, bottom,
                     width, PANEL_LINE_SUPPORT))) do
@@ -1434,6 +1509,10 @@ local function cut(map, x0, y0, x1, y1, edges, depth, ctx, out)
                     and backgroundBandOk(map, "h",
                         math.floor((band.from + band.to) / 2),
                         left, right, band.thick) >= PANEL_LINE_LIGHT
+                    and not lineChildIsText(ctx, left, top, right, band.from - 1,
+                        sumIn(ctx.rows, top, band.from - 1), region_area)
+                    and not lineChildIsText(ctx, left, band.to + 1, right, bottom,
+                        sumIn(ctx.rows, band.to + 1, bottom), region_area)
                     and (not line_row or band.support > line_row.support) then
                     line_row = band
                 end
@@ -1456,6 +1535,10 @@ local function cut(map, x0, y0, x1, y1, edges, depth, ctx, out)
                     and backgroundBandOk(map, "v",
                         math.floor((band.from + band.to) / 2),
                         top, bottom, band.thick) >= PANEL_LINE_LIGHT
+                    and not lineChildIsText(ctx, left, top, band.from - 1, bottom,
+                        sumIn(ctx.cols, left, band.from - 1), region_area)
+                    and not lineChildIsText(ctx, band.to + 1, top, right, bottom,
+                        sumIn(ctx.cols, band.to + 1, right), region_area)
                     and (not line_col or band.support > line_col.support) then
                     line_col = band
                 end
@@ -1567,10 +1650,12 @@ local function segment(map)
     local sparse_page = map.ink > 0
         and map.ink < map.w * map.h * PANEL_SPARSE_INK_FRAC
         and not hasLongInkLine(map)
+    local dark_bg = (map.bg or 255) < PANEL_DARK_BG_LUMA
     local ctx = {
         rows = ffi.new("int32_t[?]", map.h),
         cols = ffi.new("int32_t[?]", map.w),
-        ink_ratio = PANEL_GUTTER_INK_RATIO,
+        ink_ratio = dark_bg and PANEL_DARK_GUTTER_INK_RATIO or PANEL_GUTTER_INK_RATIO,
+        dark_bg = dark_bg,
         min_gutter = math.max(1, math.floor(min_dimension * PANEL_GUTTER_RATIO)),
         min_side = math.max(4, math.floor(min_dimension * PANEL_MIN_SIDE_FRAC)),
         min_area = math.floor(map.w * map.h * PANEL_MIN_AREA_FRAC),

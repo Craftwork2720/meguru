@@ -282,7 +282,14 @@ no empty band left. Comic and manga pages are laid out as nested bands — a pag
 into tiers, a tier into panels — so the cut reproduces that structure directly. The
 one piece of the reference's background estimate that is not redundant is carried
 over: a mid-grey median is overridden to white when some row or column of the page is
-genuinely near-white, which recovers a paper colour dimmed by a scan.
+genuinely near-white, which recovers a paper colour dimmed by a scan. Before either,
+a flat dark mode of the ring wins: when the most frequent ring luminance lies in
+`[PANEL_BG_MID_LO, PANEL_DARK_BG_LUMA)` and covers at least `PANEL_BG_DARK_MODE_FRAC`
+(20%) of the ring, it is the background. Pages with flat dark gutters put the ring
+median in the valley between dark grey and paper (chapter 170158 p113/p114: ring mode
+32, median 94); the median or a white override maps both panels and gutters as ink.
+Pure black is usually artwork touching the page edge, so a mode below
+`PANEL_BG_MID_LO` leaves the median path in charge.
 
 **The map is 1.3's with that one exception, and "a faithful port of 1.3" was true of
 the cut and not of the input to it.** The override comes from the *newer* reference,
@@ -405,7 +412,12 @@ A sheared cut must also leave ink on both sides: after the line is chosen,
 `projectRowsSheared`/`projectColumnsSheared` are run at its slope and each child's mean
 ink must reach `PANEL_SHEAR_CHILD_INK` (6%). A full-page illustration with radial speed
 lines can otherwise show an empty diagonal line through its white background and split
-off a nearly blank strip (chapter 170157 p199 stays one panel).
+off a nearly blank strip (chapter 170157 p199 stays one panel). A sheared cut is also
+refused when either child is narrow and text-dominated (`rectChildIsText`: area under
+`PANEL_TEXT_CHILD_AREA_FRAC` 35% of the region and at least `PANEL_TEXT_CHILD_FRAC`
+55% small-component ink): a white gap inside a panel can read as a slanted gutter, and
+the split would isolate a speech bubble from its panel (chapter 185471 p120's
+bottom-left panel stays one leaf instead of cutting off and rejecting the bubble).
 
 A line can also be *empty* because it runs through the white inside a speech balloon or
 a blank panel margin rather than a gutter: chapter 170158 p35 cut the bottom panel's
@@ -459,7 +471,12 @@ floor says. Measured over 21 pages the change moves exactly two of them — `p33
 `p100` 1→2 — and leaves every other page identical, including all three full-page
 illustrations, every dense action page, and both control sets. The other merged nodes on
 those chapters have no such line at all (82 ink cells out of 480) and stay merged; see
-Known open items for the three ways that was measured against.
+Known open items for the three ways that was measured against. On a dark-background
+page (`bg < PANEL_DARK_BG_LUMA`) straight gutters use `PANEL_DARK_GUTTER_INK_RATIO`
+(0.05) and a body needs `PANEL_DARK_VETO_SIDES` (3) straight sides to veto the cut:
+dark gutters are crossed by bright speech bubbles and sound effects whose ink exceeds
+the ordinary 0.5% allowance and can connect both panels into one one- or two-sided
+body (chapter 170158 p113/p114). Non-straight passes keep the ordinary veto.
 
 **The thresholds are 1.3's, and this is the part to read before "improving" anything
 here.** `panels_plus` ships this same cut; its later version loosened
@@ -577,7 +594,11 @@ back to one whole page, and the text blocks of back-cover pages split fewer boxe
 page under `PANEL_SPARSE_INK_FRAC` (15%) with no long ink line is likewise a sparse
 cover or promo illustration, not a panel grid, and also skips the cut: the two
 16388-171390/171394 p001 covers and promo page 16737 p164 return one whole page where
-they split into 3–4 title or text boxes.
+they split into 3–4 title or text boxes. The drawn-border and sheared passes also
+refuse a cut that would strand a narrow text-dominated child (`lineChildIsText` and
+`rectChildIsText`, same 35% area and 55% small-ink limits): inset narration boxes have
+border lines that look like separators, and chapter 170158 p166 stays 3 panels instead
+of cutting its two caption boxes into separate leaves.
 
 **A drawn border is a separator when it is a sharp thin ink band across the region.**
 `lineBands` takes projection peaks at `PANEL_LINE_SUPPORT` (0.85 of the region span) whose
@@ -591,7 +612,7 @@ another panel's border, not a panel border; `PANEL_LINE_FRAME_SIDES`,
 `PANEL_LINE_FRAME_MARGIN`), needs both children above `PANEL_LINE_CHILD_INK` (6%) and
 the panel floors, needs at least one side to be paper (`PANEL_LINE_LIGHT`, 40%), and
 refuses a band that would strand a narrow strip at the page edge (`PANEL_LINE_EDGE_STRIP`,
-10%).
+12%).
 Parallel bands within `PANEL_HATCH_GAP` (18) are dropped when two or more repeat around
 one, and a page carrying `PANEL_HATCH_BANDS` (6) sharp full-span strokes at 0.80 support
 disables this whole pass; so does a typographic cover's mix of many partial thin strokes
