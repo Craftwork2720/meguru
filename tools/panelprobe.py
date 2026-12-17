@@ -59,7 +59,8 @@ PANEL_SLIVER_ASPECT = 4
 PANEL_SLIVER_INK_FRAC = 0.02
 PANEL_MAX_DEPTH = 6
 PANEL_MAX_PANELS = 40
-PANEL_SHEAR_SLOPES = [0.015, -0.015, 0.030, -0.030, 0.045, -0.045,
+PANEL_SHEAR_SLOPES = [0.005, -0.005, 0.010, -0.010, 0.015, -0.015,
+                      0.030, -0.030, 0.045, -0.045,
                       0.060, -0.060, 0.075, -0.075, 0.090, -0.090,
                       0.105, -0.105, 0.120, -0.120, 0.135, -0.135,
                       0.150, -0.150, 0.180, -0.180, 0.210, -0.210,
@@ -67,7 +68,7 @@ PANEL_SHEAR_SLOPES = [0.015, -0.015, 0.030, -0.030, 0.045, -0.045,
 PANEL_SHEAR_MAX_DEPTH = 4
 PANEL_SHEAR_TRIGGER = 0.35
 PANEL_SHEAR_STEP = 2
-PANEL_SHEAR_INK_RATIO = 0
+PANEL_SHEAR_INK_RATIO = 0.005
 PANEL_SHEAR_STEEP_SLOPE = 0.150
 PANEL_SHEAR_MIN_GUTTER = 2
 # The line the ladder found is re-measured from the pixels; see meguru/panel.lua's

@@ -366,18 +366,21 @@ region's own edge is **not a separator** but a residual band left by the parent'
 it ends the search instead of being re-taken — the rule that stops a child from overwriting
 the line its parent gave it.
 
-**The ladder's step is 0.015, and it was 0.035 — a reader found the reason.** They
-reported that panels separated by a *slanted* gap merge more often than square ones,
-and that is the shear's own arithmetic: `floor(slope * (x - xmid) + 0.5)` means a
-ladder half a step off the true angle walks the gap across the region, and at 0.035
-the drift over a 480-cell width is up to 8 cells. A separator two cells thick then
-spreads over three or four projected lines and **none of them is empty**, which is
-the one thing `PANEL_SHEAR_INK_RATIO` will not forgive. The measurement, on the
-second chapter: a 0.005 step — six times the work — gives the *identical* panel
-count on every page tried, so 0.015 is not a compromise; the finer ladder moves one
-page (its 35, 3 panels to 4) and nothing else, including the first chapter's
-reference page at 6 panels, whose tier separator sits at 0.115 and is therefore
-nearer this ladder's 0.120 than its 0.105.
+**The ladder starts at 0.005 and 0.010, then steps by 0.015 — and the step was 0.035
+once.** A reader reported that panels separated by a *slanted* gap merge more often
+than square ones, and that is the shear's own arithmetic: `floor(slope * (x - xmid) +
+0.5)` means a ladder half a step off the true angle walks the gap across the region,
+and at 0.035 the drift over a 480-cell width is up to 8 cells. A separator two cells
+thick then spreads over three or four projected lines and none is empty enough for
+the shear's allowance. The measurement, on the second chapter: a 0.005 step — six
+times the work — gives the *identical* panel count on every page tried, so 0.015 is
+not a compromise; the finer ladder moves one page (its 35, 3 panels to 4) and nothing
+else, including the first chapter's reference page at 6 panels, whose tier separator
+sits at 0.115 and is therefore nearer the 0.120 rung than 0.105. The first two rungs
+cover sub-degree skew: chapter 185471 p135's bottom separator is tilted about 0.009
+(0.5°) and crossed by speech bubbles, so no straight row is empty (minimum 3% ink),
+and the 0.015 rung drifts out of the trough; 0.010 plus one allowed sampled ink cell
+finds the sixth panel.
 
 **Handing both children the whole projected band is what this replaced, and it is the
 worst defect this detector has had.** Widening the run by `drift` at each end gives the
@@ -397,16 +400,13 @@ measured with `tools/panelprobe.py`.
 The two ratios are separate constants (`PANEL_GUTTER_INK_RATIO` and
 `PANEL_SHEAR_INK_RATIO`) and the reason is arithmetic rather than taste: the sheared
 projection samples every `PANEL_SHEAR_STEP`-th column, so a line's count comes from half
-as many cells and carries twice the variance, while its `span` is `width / step` — so
-the same ratio buys the same cells of allowance on a noisier projection. Give it the
-straight cut's ratio and a near-empty line *through white artwork* reads as a gutter; the
-shear then splits a panel down the middle of its own drawing, each child re-finds that
-line a little higher up (the found extent moves as the region shrinks), and the strip it
-peels off at the end is emitted as a third panel that is really the gap. That is exactly
-what a page of two panels divided by a skewed white band did: `2 panels` became `3`, the
-middle one carrying the bottom of the upper panel and a strip of the lower. Requiring the
-sheared line to be **empty** — the same standard the straight cut is named for — gives
-two panels, and on a sample of two dozen pages it changes nothing else.
+as many cells and carries twice the variance, while its `span` is `width / step`.
+`PANEL_SHEAR_INK_RATIO` is 0.005, which on that half-sampled span buys about one ink
+cell (the straight cut's 0.005 of full width buys about two). Giving the shear the
+straight allowance in cells lets a near-empty line *through white artwork* read as a
+gutter and split a two-panel page into three, the middle child carrying the bottom of
+the upper panel and a strip of the lower; one sampled cell stays under that failure and
+still lets a slightly skewed gutter crossed by a bubble outline separate (p135).
 
 A sheared cut must also leave ink on both sides: after the line is chosen,
 `projectRowsSheared`/`projectColumnsSheared` are run at its slope and each child's mean

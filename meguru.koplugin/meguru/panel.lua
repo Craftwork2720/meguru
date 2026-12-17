@@ -49,6 +49,8 @@ local PANEL_PAGE_COVERAGE_MIN = 0.4
 local PANEL_COVERAGE_MIN = 0.70
 
 local PANEL_SHEAR_SLOPES = {
+    0.005, -0.005,   -- 0.29 degrees
+    0.010, -0.010,   -- 0.57
     0.015, -0.015,   -- 0.86 degrees
     0.030, -0.030,   -- 1.7
     0.045, -0.045,   -- 2.6
@@ -72,7 +74,8 @@ local PANEL_SHEAR_STEP = 2
 local PANEL_SHEAR_STEEP_SLOPE = 0.150
 local PANEL_SHEAR_MIN_GUTTER = 2
 
-local PANEL_SHEAR_INK_RATIO = 0
+-- One sampled ink cell of noise must not hide a slightly skewed gutter.
+local PANEL_SHEAR_INK_RATIO = 0.005
 -- A slanted cut can overlap row boxes by a hair; only real overlap defers.
 local PANEL_ROW_OVERLAP_FRAC = 0.05
 

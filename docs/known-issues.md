@@ -186,12 +186,13 @@ Part of the design record; [CLAUDE.md](../CLAUDE.md) is the map.
   Four things were measured against them, and only one paid:
   - **The shear's trigger is not the blocker.** Instrumenting every failing node: the
     precondition (`minInRange <= 0.35` of the span) fires at all of them. The sheared
-    search is also **strictly stricter than the straight one by construction** — a
-    straight gutter may carry `PANEL_GUTTER_INK_RATIO` of its span in ink, a slanted one
-    must be *exactly* empty — and that asymmetry is why a slanted separation is missed
-    more often than a square one. It is deliberate: the zero on the shear was bought with
-    a device bug (a panel split down the middle of its own drawing by a faintly bright
-    band), and the arithmetic argument for it is in `meguru/panel`.
+    search is still stricter than the straight one by construction — a straight gutter
+    may carry `PANEL_GUTTER_INK_RATIO` of its full span (about two cells), a slanted one
+    `PANEL_SHEAR_INK_RATIO` on the half-sampled projection (about one cell) — and that
+    asymmetry is why a slanted separation is missed more often than a square one. The
+    first rungs are 0.005 and 0.010 so sub-degree skew is searched, and one sampled ink
+    cell is forgiven so a bubble crossing the gap does not hide it (chapter 185471
+    p135); two cells still fail, and the arithmetic argument is in `meguru/panel`.
   - **Thickness was the blocker, and is fixed** — the `min_gutter` change recorded under
     "The sequence" above. Three of the five failing nodes had a line already under the
     ink threshold, refused for being *one* line where `min_gutter` wanted two.
