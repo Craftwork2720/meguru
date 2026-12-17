@@ -193,7 +193,9 @@ Part of the design record; [CLAUDE.md](../CLAUDE.md) is the map.
     ladder runs in 0.0025 rungs from 0.005 to 0.015 so sub-degree skew is searched,
     and one sampled ink cell is forgiven so a bubble crossing the gap does not hide it
     (chapter 185471 p135/p144); two cells still fail, and the arithmetic argument is
-    in `meguru/panel`.
+    in `meguru/panel`. When the ladder finds no cut, `chainSlopes` fits thin background
+    corridors directly, so a gutter too narrow for any ladder rung still splits
+    (chapter 170340 p030/p031).
   - **Thickness was the blocker, and is fixed** — the `min_gutter` change recorded under
     "The sequence" above. Three of the five failing nodes had a line already under the
     ink threshold, refused for being *one* line where `min_gutter` wanted two.

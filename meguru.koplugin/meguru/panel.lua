@@ -89,6 +89,13 @@ local PANEL_SHEAR_REFINE_EPS = 0.005
 local PANEL_SHEAR_CHILD_INK = 0.06
 -- A gutter's empty trough is narrow; a wide blank line lies inside artwork white.
 local PANEL_SHEAR_GAP_FRAC = 0.10
+-- A corridor's own line reaches narrow slanted gutters the ladder misses.
+local PANEL_CHAIN_GAP_FRAC = 0.03
+local PANEL_CHAIN_BREAK_LINES = 2
+local PANEL_CHAIN_MIN_FRAC = 0.25
+local PANEL_CHAIN_MAX_RESIDUAL = 1.5
+local PANEL_CHAIN_MAX_SLOPES = 6
+local PANEL_CHAIN_SLOPE_DEDUP = 0.001
 -- A page mostly made of small ink components is text, not a panel grid.
 local PANEL_TEXT_COMPONENT_FRAC = 0.003
 local PANEL_TEXT_INK_FRAC = 0.40
@@ -780,6 +787,164 @@ local function shearGapWide(map, axis, split, slope, left, top, right, bottom)
     return empty > 0 and wide * 2 > empty
 end
 
+-- Long thin background corridors hold the slope the coarse ladder cannot see.
+local function collectChainSlopes(map, left, top, right, bottom, axis, out)
+    local data, map_w = map.data, map.w
+    local along_lo, along_hi, across_lo, across_hi
+    if axis == "cols" then
+        along_lo, along_hi = top, bottom
+        across_lo, across_hi = left, right
+    else
+        along_lo, along_hi = left, right
+        across_lo, across_hi = top, bottom
+    end
+    local along_span = along_hi - along_lo + 1
+    local across_span = across_hi - across_lo + 1
+    local max_w = math.max(2, math.floor(across_span * PANEL_CHAIN_GAP_FRAC))
+    local min_len = math.max(PANEL_SHEAR_FIT_MIN_SAMPLES,
+        math.floor(along_span * PANEL_CHAIN_MIN_FRAC))
+    local gap = PANEL_CHAIN_BREAK_LINES
+    local tol = 1
+    local stride = axis == "cols" and 1 or map_w
+    local active = {}
+    local all = {}
+    local run_lo, run_hi = {}, {}
+    for t = along_lo, along_hi do
+        local n_runs = 0
+        local base
+        if axis == "cols" then
+            base = t * map_w + across_lo
+        else
+            base = across_lo * map_w + t
+        end
+        local seen_ink = false
+        local run_start
+        for p = across_lo, across_hi do
+            if data[base] == 1 then
+                if seen_ink and run_start then
+                    local w = p - run_start
+                    if w <= max_w then
+                        n_runs = n_runs + 1
+                        run_lo[n_runs] = run_start
+                        run_hi[n_runs] = p - 1
+                    end
+                end
+                run_start = nil
+                seen_ink = true
+            elseif seen_ink and not run_start then
+                run_start = p
+            end
+            base = base + stride
+        end
+
+        local matched = {}
+        local an = #active
+        local ai = 1
+        for r = 1, n_runs do
+            local rlo, rhi = run_lo[r], run_hi[r]
+            while ai <= an and active[ai].hi < rlo - tol do
+                ai = ai + 1
+            end
+            local rc = (rlo + rhi) / 2
+            local best, bestd
+            local scan = ai
+            while scan <= an and active[scan].lo <= rhi + tol do
+                local c = active[scan]
+                if c.used ~= t and c.hi >= rlo - tol then
+                    local d = math.abs((c.lo + c.hi) / 2 - rc)
+                    if not best or d < bestd then
+                        best, bestd = c, d
+                    end
+                end
+                scan = scan + 1
+            end
+            local c = best
+            if c then
+                c.used = t
+                c.last_t = t
+                c.lo, c.hi = rlo, rhi
+                c.n = c.n + 1
+                c.st = c.st + t
+                c.sx = c.sx + rc
+                c.stt = c.stt + t * t
+                c.stx = c.stx + t * rc
+                c.sxx = c.sxx + rc * rc
+            else
+                c = {
+                    used = t, last_t = t, lo = rlo, hi = rhi, n = 1,
+                    st = t, sx = rc, stt = t * t, stx = t * rc, sxx = rc * rc,
+                }
+                all[#all + 1] = c
+            end
+            matched[#matched + 1] = c
+        end
+
+        local unmatched = {}
+        for i = 1, an do
+            local c = active[i]
+            if c.used ~= t and t - c.last_t <= gap then
+                unmatched[#unmatched + 1] = c
+            end
+        end
+        local merged = {}
+        local mi, ui = 1, 1
+        while mi <= #matched or ui <= #unmatched do
+            if ui > #unmatched
+                or (mi <= #matched and matched[mi].lo <= unmatched[ui].lo) then
+                merged[#merged + 1] = matched[mi]
+                mi = mi + 1
+            else
+                merged[#merged + 1] = unmatched[ui]
+                ui = ui + 1
+            end
+        end
+        active = merged
+    end
+
+    for i = 1, #all do
+        local c = all[i]
+        if c.n >= min_len then
+            local n = c.n
+            local den = n * c.stt - c.st * c.st
+            if den > 0 then
+                local b = (n * c.stx - c.st * c.sx) / den
+                if math.abs(b) <= PANEL_SHEAR_FIT_SLOPE_MAX then
+                    local a = (c.sx - b * c.st) / n
+                    local sse = c.sxx - a * c.sx - b * c.stx
+                    local rms = math.sqrt(sse > 0 and sse / n or 0)
+                    if rms <= PANEL_CHAIN_MAX_RESIDUAL then
+                        out[#out + 1] = { slope = b, length = n }
+                    end
+                end
+            end
+        end
+    end
+end
+
+local function chainSlopes(map, left, top, right, bottom)
+    local found = {}
+    collectChainSlopes(map, left, top, right, bottom, "cols", found)
+    collectChainSlopes(map, left, top, right, bottom, "rows", found)
+    table.sort(found, function(a, b) return a.length > b.length end)
+    local slopes = {}
+    for _, item in ipairs(found) do
+        local duplicate = false
+        for _, slope in ipairs(slopes) do
+            if math.abs(slope - item.slope) <= PANEL_CHAIN_SLOPE_DEDUP then
+                duplicate = true
+                break
+            end
+        end
+        if not duplicate then
+            slopes[#slopes + 1] = item.slope
+            if #slopes >= PANEL_CHAIN_MAX_SLOPES then
+                break
+            end
+        end
+    end
+    return slopes
+end
+
 -- Score every viable slope before cutting: gutter, balance, then hint.
 local function findShearedSplit(map, left, top, right, bottom, ctx)
     local original_hint = ctx.slope_hint
@@ -843,6 +1008,21 @@ local function findShearedSplit(map, left, top, right, bottom, ctx)
     for _, slope in ipairs(PANEL_SHEAR_SLOPES) do
         if slope ~= original_hint then
             evaluate(slope)
+        end
+    end
+    if not best then
+        local tried = {}
+        if original_hint then
+            tried[original_hint] = true
+        end
+        for _, slope in ipairs(PANEL_SHEAR_SLOPES) do
+            tried[slope] = true
+        end
+        for _, slope in ipairs(chainSlopes(map, left, top, right, bottom)) do
+            if not tried[slope] then
+                tried[slope] = true
+                evaluate(slope)
+            end
         end
     end
     if not best then

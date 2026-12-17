@@ -385,6 +385,22 @@ tilted vertical gutter near 0.007 (0.0075 rung) and page 22936-214568 p057 has c
 separators near 0.012 (0.0125 rung). The ladder starts at 0.005 rather than 0.0025:
 the 0.0025 rung split a back-cover synopsis through its pale artwork.
 
+**A narrow slanted gutter supplies its own slope through `chainSlopes` when the ladder
+finds no cut.** Chapter 170340 p030/p031 draws 1–2-cell gutters at about 0.054–0.084
+where every ladder rung is far enough off that the projection spreads the gap until no
+line is empty (p030's top tier needs -0.054; p031's tier separator 0.084 and verticals
+-0.036 and -0.069). `collectChainSlopes` walks each axis for background runs bounded by
+ink that are no wider than `PANEL_CHAIN_GAP_FRAC` (3% of the cross-span), links runs on
+successive lines into corridors, bridges up to `PANEL_CHAIN_BREAK_LINES` (2) missing
+lines, and fits a line to each corridor's centres. A corridor covering at least
+`PANEL_CHAIN_MIN_FRAC` (25%) of the span with residual at most
+`PANEL_CHAIN_MAX_RESIDUAL` (1.5 cells) contributes its slope; up to
+`PANEL_CHAIN_MAX_SLOPES` (6) distinct slopes (dedup 0.001) are tried through the same
+`trySlopes`, `refineShearedSplit`, gap and body-veto path as any ladder rung. The
+ladder itself stays coarse because the fit resolves the angle from the pixels. On the
+364-page live corpus the fallback changes p016 (2→3), p042 (1→2) and p110 (2→3), all
+slanted separators, and adds about 7% to probe runtime.
+
 **Handing both children the whole projected band is what this replaced, and it is the
 worst defect this detector has had.** Widening the run by `drift` at each end gives the
 axis range the separator sweeps over the *whole* region; both children were given all of

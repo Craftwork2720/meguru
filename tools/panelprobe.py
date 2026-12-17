@@ -82,6 +82,13 @@ PANEL_SHEAR_FIT_SLOPE_MAX = 0.315
 PANEL_SHEAR_REFINE_EPS = 0.005
 PANEL_SHEAR_CHILD_INK = 0.06
 PANEL_SHEAR_GAP_FRAC = 0.10
+# A corridor's own line reaches narrow slanted gutters the ladder misses.
+PANEL_CHAIN_GAP_FRAC = 0.03
+PANEL_CHAIN_BREAK_LINES = 2
+PANEL_CHAIN_MIN_FRAC = 0.25
+PANEL_CHAIN_MAX_RESIDUAL = 1.5
+PANEL_CHAIN_MAX_SLOPES = 6
+PANEL_CHAIN_SLOPE_DEDUP = 0.001
 # A page mostly made of small ink components is text, not a panel grid.
 PANEL_TEXT_COMPONENT_FRAC = 0.003
 PANEL_TEXT_INK_FRAC = 0.40
@@ -804,6 +811,114 @@ def refine_sheared_split(data, left, top, right, bottom, axis, split, slope):
     return refined, b
 
 
+def collect_chain_slopes(data, left, top, right, bottom, axis, out):
+    """Long thin background corridors hold the slope the ladder cannot see."""
+    if axis == "cols":
+        along_lo, along_hi = top, bottom
+        across_lo, across_hi = left, right
+    else:
+        along_lo, along_hi = left, right
+        across_lo, across_hi = top, bottom
+    along_span = along_hi - along_lo + 1
+    across_span = across_hi - across_lo + 1
+    max_w = max(2, int(across_span * PANEL_CHAIN_GAP_FRAC))
+    min_len = max(PANEL_SHEAR_FIT_MIN_SAMPLES,
+                  int(along_span * PANEL_CHAIN_MIN_FRAC))
+    gap = PANEL_CHAIN_BREAK_LINES
+    tol = 1
+    active = []
+    all_chains = []
+    for t in range(along_lo, along_hi + 1):
+        runs = []
+        seen_ink = False
+        run_start = None
+        for p in range(across_lo, across_hi + 1):
+            cell = data[t][p] if axis == "cols" else data[p][t]
+            if cell == 1:
+                if seen_ink and run_start is not None:
+                    if p - run_start <= max_w:
+                        runs.append((run_start, p - 1))
+                run_start = None
+                seen_ink = True
+            elif seen_ink and run_start is None:
+                run_start = p
+        matched = []
+        an = len(active)
+        ai = 0
+        for rlo, rhi in runs:
+            while ai < an and active[ai]["hi"] < rlo - tol:
+                ai += 1
+            rc = (rlo + rhi) / 2.0
+            best = None
+            bestd = None
+            scan = ai
+            while scan < an and active[scan]["lo"] <= rhi + tol:
+                c = active[scan]
+                if c["used"] != t and c["hi"] >= rlo - tol:
+                    d = abs((c["lo"] + c["hi"]) / 2.0 - rc)
+                    if best is None or d < bestd:
+                        best, bestd = c, d
+                scan += 1
+            c = best
+            if c is not None:
+                c["used"] = t
+                c["last_t"] = t
+                c["lo"], c["hi"] = rlo, rhi
+                c["n"] += 1
+                c["st"] += t
+                c["sx"] += rc
+                c["stt"] += t * t
+                c["stx"] += t * rc
+                c["sxx"] += rc * rc
+            else:
+                c = {"used": t, "last_t": t, "lo": rlo, "hi": rhi, "n": 1,
+                     "st": t, "sx": rc, "stt": t * t, "stx": t * rc,
+                     "sxx": rc * rc}
+                all_chains.append(c)
+            matched.append(c)
+        unmatched = [c for c in active
+                     if c["used"] != t and t - c["last_t"] <= gap]
+        merged = []
+        mi = ui = 0
+        while mi < len(matched) or ui < len(unmatched):
+            if ui >= len(unmatched) or (mi < len(matched)
+                    and matched[mi]["lo"] <= unmatched[ui]["lo"]):
+                merged.append(matched[mi])
+                mi += 1
+            else:
+                merged.append(unmatched[ui])
+                ui += 1
+        active = merged
+    for c in all_chains:
+        n = c["n"]
+        if n >= min_len:
+            den = n * c["stt"] - c["st"] * c["st"]
+            if den > 0:
+                b = (n * c["stx"] - c["st"] * c["sx"]) / den
+                if abs(b) <= PANEL_SHEAR_FIT_SLOPE_MAX:
+                    a = (c["sx"] - b * c["st"]) / n
+                    sse = c["sxx"] - a * c["sx"] - b * c["stx"]
+                    rms = math.sqrt(sse / n) if sse > 0 else 0.0
+                    if rms <= PANEL_CHAIN_MAX_RESIDUAL:
+                        out.append({"slope": b, "length": n})
+
+
+def chain_slopes(data, left, top, right, bottom):
+    found = []
+    collect_chain_slopes(data, left, top, right, bottom, "cols", found)
+    collect_chain_slopes(data, left, top, right, bottom, "rows", found)
+    found.sort(key=lambda item: item["length"], reverse=True)
+    slopes = []
+    for item in found:
+        duplicate = any(abs(slope - item["slope"]) <= PANEL_CHAIN_SLOPE_DEDUP
+                        for slope in slopes)
+        if not duplicate:
+            slopes.append(item["slope"])
+            if len(slopes) >= PANEL_CHAIN_MAX_SLOPES:
+                break
+    return slopes
+
+
 def find_sheared_split(data, left, top, right, bottom, ctx):
     """Score every viable sheared candidate, not the first the ladder meets."""
     original_hint = ctx.slope_hint
@@ -812,39 +927,53 @@ def find_sheared_split(data, left, top, right, bottom, ctx):
         slopes.append(original_hint)
     slopes.extend(s for s in PANEL_SHEAR_SLOPES if s != original_hint)
     best = None
-    for slope in slopes:
-        for axis, split, glen in try_slopes(data, left, top, right, bottom,
-                                            ctx, slope):
-            if glen < PANEL_SHEAR_MIN_GUTTER and abs(slope) > PANEL_SHEAR_STEEP_SLOPE:
-                continue
-            if axis == "cols":
-                ok = splittable(ctx, left, top, split, bottom,
-                                split + 1, top, right, bottom)
-            else:
-                ok = splittable(ctx, left, top, right, split,
-                                left, split + 1, right, bottom)
-            if not ok:
-                continue
-            if NOFIT:
-                refined, fitted = None, None
-            else:
-                refined, fitted = refine_sheared_split(data, left, top, right,
-                                                       bottom, axis, split, slope)
-            if refined is False:
-                continue
-            usplit = refined if refined is not None else split
-            uslope = fitted if fitted is not None else slope
-            if shear_edge_strip(ctx, axis, usplit, left, top, right, bottom):
-                continue
-            if axis == "cols":
-                a_len, b_len = usplit - left + 1, right - usplit
-            else:
-                a_len, b_len = usplit - top + 1, bottom - usplit
-            balance = min(a_len, b_len)
-            hint = original_hint if original_hint is not None else uslope
-            score = (glen, balance, -abs(uslope - hint))
-            if best is None or score > best[0]:
-                best = (score, axis, usplit, uslope)
+
+    def evaluate_slopes(to_try):
+        nonlocal best
+        for slope in to_try:
+            for axis, split, glen in try_slopes(data, left, top, right, bottom,
+                                                ctx, slope):
+                if (glen < PANEL_SHEAR_MIN_GUTTER
+                        and abs(slope) > PANEL_SHEAR_STEEP_SLOPE):
+                    continue
+                if axis == "cols":
+                    ok = splittable(ctx, left, top, split, bottom,
+                                    split + 1, top, right, bottom)
+                else:
+                    ok = splittable(ctx, left, top, right, split,
+                                    left, split + 1, right, bottom)
+                if not ok:
+                    continue
+                if NOFIT:
+                    refined, fitted = None, None
+                else:
+                    refined, fitted = refine_sheared_split(data, left, top, right,
+                                                           bottom, axis, split, slope)
+                if refined is False:
+                    continue
+                usplit = refined if refined is not None else split
+                uslope = fitted if fitted is not None else slope
+                if shear_edge_strip(ctx, axis, usplit, left, top, right, bottom):
+                    continue
+                if axis == "cols":
+                    a_len, b_len = usplit - left + 1, right - usplit
+                else:
+                    a_len, b_len = usplit - top + 1, bottom - usplit
+                balance = min(a_len, b_len)
+                hint = original_hint if original_hint is not None else uslope
+                score = (glen, balance, -abs(uslope - hint))
+                if best is None or score > best[0]:
+                    best = (score, axis, usplit, uslope)
+
+    evaluate_slopes(slopes)
+    if best is None:
+        tried = set(slopes)
+        extra = []
+        for slope in chain_slopes(data, left, top, right, bottom):
+            if slope not in tried:
+                tried.add(slope)
+                extra.append(slope)
+        evaluate_slopes(extra)
     if best is None:
         return None
     _, axis, split, slope = best
