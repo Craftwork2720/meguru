@@ -289,7 +289,14 @@ a flat dark mode of the ring wins: when the most frequent ring luminance lies in
 median in the valley between dark grey and paper (chapter 170158 p113/p114: ring mode
 32, median 94); the median or a white override maps both panels and gutters as ink.
 Pure black is usually artwork touching the page edge, so a mode below
-`PANEL_BG_MID_LO` leaves the median path in charge.
+`PANEL_BG_MID_LO` leaves the median path in charge. When that median lands in
+`[PANEL_BG_MID_LO, PANEL_BG_MID_HI)` and neither a row nor a column is near-white, a
+near-white ring bin covering `PANEL_BG_WHITE_MODE_FRAC` (15%) of the ring also yields
+255: black panel borders and a dark scan edge can hold the ring near half black and
+half paper, leaving the median in the antialiased valley between them (chapter 212999
+p035: ring mode 1 at 41%, white mode 255 at 20%, median 84). This also changes the
+estimate on chapter 171468 p080, which lets the thick-bar pass split it into 3 panels
+instead of 1.
 
 **The map is 1.3's with that one exception, and "a faithful port of 1.3" was true of
 the cut and not of the input to it.** The override comes from the *newer* reference,
@@ -656,12 +663,19 @@ one body. The same test runs per cut node against its own region (`PANEL_EDGE_BA
 without touching the map, while a dark halftone at an edge stays because its luma is
 too high. A full-span dark bar inside the page is a thick border (`thickRuns`): 4 to 20
 rows or columns at `PANEL_THICK_LINE_SUPPORT` (0.97) of the region span, with at least
-one neighbour below `PANEL_LINE_SHARP` of the bar's peak so a black column of artwork is
-not one. Once a thick bar has cut a node, its descendants keep only the thick-bar pass:
-straight gutters (a white column inside an illustration), shear and thin lines are not
-tried there. On chapter 170156 p134 this gives 4 panels (top, middle, bottom-left,
-bottom-right, the last ending at its black right margin), chapter 171468 p048/p081 1→3,
-and the edge bar is trimmed off p049/p082.
+one neighbour below `PANEL_THICK_LINE_SHARP` (0.80) of the bar's peak so a black column
+of artwork is not one; both neighbours must also hold ink, so a bar beside an empty
+gutter is left to the thin-line pass. Dense art beside a black column drops only to
+95%/83% of the peak and is refused (chapter 171468 p021's top panel), while separator
+bars drop to 56–75% on one side. A body whose box covers the whole cut region is the
+grid of borders itself rather than one panel, so the thick-bar pass lets its bars split
+instead of vetoing on it: chapter 212999 p035/p037, with 15–16-cell black separator bars
+and a near-black scan strip at right, give 5 panels each instead of one. Once a thick
+bar has cut a node, its descendants keep only the thick-bar pass: straight gutters (a
+white column inside an illustration), shear and thin lines are not tried there. On
+chapter 170156 p134 this gives 4 panels (top, middle, bottom-left, bottom-right, the last
+ending at its black right margin), chapter 171468 p048/p081 1→3, and the edge bar is
+trimmed off p049/p082.
 
 Also not ported: the comic border-stroke plane (`segment_border_split`), off in 1.3's
 own defaults and for a good reason — at map resolution a shared border between two

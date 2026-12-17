@@ -17,6 +17,8 @@ local PANEL_BG_RING_FRAC = 0.01
 local PANEL_BG_MID_LO = 32
 local PANEL_BG_MID_HI = 224
 local PANEL_BG_DARK_MODE_FRAC = 0.20
+-- A bright peak rescues a bimodal ring whose median lands in the valley.
+local PANEL_BG_WHITE_MODE_FRAC = 0.15
 local PANEL_DARK_BG_LUMA = 128
 local PANEL_DARK_FRAME_CELLS = 1
 local PANEL_SEPARATOR_MIN_LUMA = 245
@@ -123,6 +125,8 @@ local PANEL_LINE_VETO_SIDES = 2
 local PANEL_THICK_LINE_MIN = 4
 local PANEL_THICK_LINE_MAX = 20
 local PANEL_THICK_LINE_SUPPORT = 0.97
+-- Dense artwork can drop only slightly beside a black band; a bar drops sharply.
+local PANEL_THICK_LINE_SHARP = 0.80
 local PANEL_EDGE_BAR_MIN = 8
 local PANEL_EDGE_BAR_LUMA = 96
 local PANEL_EDGE_BAR_DARK = 0.85
@@ -226,9 +230,20 @@ local function backgroundFor(raster)
     for v = 0, 255 do
         seen = seen + (bins[v] or 0)
         if seen >= half then
-            if v >= PANEL_BG_MID_LO and v < PANEL_BG_MID_HI
-                and hasWhiteSeparator(raster) then
-                return 255
+            if v >= PANEL_BG_MID_LO and v < PANEL_BG_MID_HI then
+                if hasWhiteSeparator(raster) then
+                    return 255
+                end
+                local bright = -1
+                for b = 224, 255 do
+                    local n = bins[b] or 0
+                    if n > bright then
+                        bright = n
+                    end
+                end
+                if bright >= total * PANEL_BG_WHITE_MODE_FRAC then
+                    return 255
+                end
             end
             return v
         end
@@ -420,14 +435,17 @@ local function collectBodies(map)
     return bodies, small_ink, small_mask
 end
 
-local function blocked(ctx, x0, x1, y0, y1, axis, min_sides)
+local function blocked(ctx, x0, x1, y0, y1, axis, min_sides, region)
     local bodies = ctx.bodies
     if not bodies then
         return nil
     end
     for i = 1, #bodies do
         local b = bodies[i]
-        if not min_sides or b.frame_sides >= min_sides then
+        local covers = region
+            and b.x <= region.left and b.x + b.w - 1 >= region.right
+            and b.y <= region.top and b.y + b.h - 1 >= region.bottom
+        if not covers and (not min_sides or b.frame_sides >= min_sides) then
             if axis == "rows" then
                 if b.y < y0 and b.y + b.h - 1 > y1
                     and b.x <= x0 and b.x + b.w - 1 >= x1 then
@@ -1077,10 +1095,13 @@ local function thickRuns(projection, from, to, span)
             local b = i - 1
             local thick = b - a + 1
             if thick >= PANEL_THICK_LINE_MIN and thick <= PANEL_THICK_LINE_MAX then
-                local lo = a - 1 >= from and projection[a - 1] or 0
-                local hi = b + 1 <= to and projection[b + 1] or 0
+                local has_lo = a - 1 >= from
+                local has_hi = b + 1 <= to
+                local lo = has_lo and projection[a - 1] or 0
+                local hi = has_hi and projection[b + 1] or 0
                 local peak = math.min(projection[a], projection[b])
-                if math.min(lo, hi) < peak * PANEL_LINE_SHARP then
+                if (not has_lo or lo > 0) and (not has_hi or hi > 0)
+                    and math.min(lo, hi) < peak * PANEL_THICK_LINE_SHARP then
                     local total = 0
                     for k = a, b do
                         total = total + projection[k]
@@ -1626,9 +1647,11 @@ local function cut(map, x0, y0, x1, y1, edges, depth, ctx, out)
         if not row_ok and not col_ok and not ctx.disable_lines then
             -- The failed sheared search overwrote the shared projections.
             project(map, left, top, right, bottom, ctx.rows, ctx.cols)
+            local whole_region = { left = left, top = top, right = right, bottom = bottom }
             local thick_row
             for _, band in ipairs(thickRuns(ctx.rows, top, bottom, width)) do
-                if not blocked(ctx, left, right, band.from, band.to, "rows")
+                if not blocked(ctx, left, right, band.from, band.to, "rows", nil,
+                        whole_region)
                     and not insideFrame(ctx, left, right, band.from, band.to, "rows")
                     and not edgeStrip(map, "rows", band.from, band.to,
                         left, top, right, bottom)
@@ -1644,7 +1667,8 @@ local function cut(map, x0, y0, x1, y1, edges, depth, ctx, out)
             end
             local thick_col
             for _, band in ipairs(thickRuns(ctx.cols, left, right, height)) do
-                if not blocked(ctx, band.from, band.to, top, bottom, "cols")
+                if not blocked(ctx, band.from, band.to, top, bottom, "cols", nil,
+                        whole_region)
                     and not insideFrame(ctx, band.from, band.to, top, bottom, "cols")
                     and not edgeStrip(map, "cols", band.from, band.to,
                         left, top, right, bottom)

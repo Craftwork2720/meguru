@@ -43,6 +43,8 @@ PANEL_INK_DELTA = 40
 PANEL_BG_RING_FRAC = 0.01
 PANEL_BG_MID_LO, PANEL_BG_MID_HI = 32, 224
 PANEL_BG_DARK_MODE_FRAC = 0.20
+# A bright peak rescues a bimodal ring whose median lands in the valley.
+PANEL_BG_WHITE_MODE_FRAC = 0.15
 PANEL_SEPARATOR_MIN_LUMA = 245
 PANEL_SEPARATOR_FRAC = 0.80
 PANEL_SEPARATOR_EDGE_FRAC = 0.03
@@ -108,6 +110,8 @@ PANEL_LINE_VETO_SIDES = 2
 PANEL_THICK_LINE_MIN = 4
 PANEL_THICK_LINE_MAX = 20
 PANEL_THICK_LINE_SUPPORT = 0.97
+# Dense artwork can drop only slightly beside a black band; a bar drops sharply.
+PANEL_THICK_LINE_SHARP = 0.80
 PANEL_EDGE_BAR_MIN = 8
 PANEL_EDGE_BAR_LUMA = 96
 PANEL_EDGE_BAR_DARK = 0.85
@@ -184,8 +188,11 @@ def background_for(L):
     for v in range(256):
         cum += bins[v]
         if cum >= half:
-            if PANEL_BG_MID_LO <= v < PANEL_BG_MID_HI and has_white_separator(L):
-                return 255
+            if PANEL_BG_MID_LO <= v < PANEL_BG_MID_HI:
+                if has_white_separator(L):
+                    return 255
+                if int(bins[224:256].max()) >= vals.size * PANEL_BG_WHITE_MODE_FRAC:
+                    return 255
             return v
     return 255
 
@@ -324,7 +331,7 @@ def collect_bodies(data, min_side_frac, min_area):
     return bodies, small_ink, small_mask
 
 
-def blocked(ctx, x0, x1, y0, y1, axis, min_sides=None):
+def blocked(ctx, x0, x1, y0, y1, axis, min_sides=None, region=None):
     """The body whose interior this band runs through, or None.
 
     `x0..x1` and `y0..y1` are the band's own extent in cells, inclusive, and `axis`
@@ -341,6 +348,11 @@ def blocked(ctx, x0, x1, y0, y1, axis, min_sides=None):
     legitimate splits with it.
     """
     for body in ctx.bodies:
+        if region is not None:
+            rl, rt, rr, rb = region
+            if (body["x"] <= rl and body["x"] + body["w"] - 1 >= rr
+                    and body["y"] <= rt and body["y"] + body["h"] - 1 >= rb):
+                continue
         if min_sides is not None and body["sides"] < min_sides:
             continue
         if axis == "rows":
@@ -523,10 +535,13 @@ def thick_runs(projection, frm, to, span, support=None, min_thick=None, max_thic
             b = i - 1
             thick = b - a + 1
             if min_thick <= thick <= max_thick:
-                lo = projection[a - 1] if a - 1 >= frm else 0
-                hi = projection[b + 1] if b + 1 <= to else 0
+                has_lo = a - 1 >= frm
+                has_hi = b + 1 <= to
+                lo = projection[a - 1] if has_lo else 0
+                hi = projection[b + 1] if has_hi else 0
                 peak = min(projection[a], projection[b])
-                if min(lo, hi) < peak * PANEL_LINE_SHARP:
+                if ((not has_lo or lo > 0) and (not has_hi or hi > 0)
+                        and min(lo, hi) < peak * PANEL_THICK_LINE_SHARP):
                     total = sum(projection[a:b + 1])
                     runs.append({"from": a, "to": b, "thick": thick,
                                  "support": total / (thick * span)})
@@ -1306,9 +1321,11 @@ def cut(data, x0, y0, x1, y1, edges, depth, ctx, out):
                         keep.append(b)
                 return keep
 
+            region = (left, top, right, bottom)
             thick_row = None
             for band in thick_runs(ctx.rows, top, bottom, width):
-                if blocked(ctx, left, right, band["from"], band["to"], "rows"):
+                if blocked(ctx, left, right, band["from"], band["to"], "rows",
+                           region=region):
                     continue
                 if inside_frame(ctx, left, right, band["from"], band["to"], "rows"):
                     continue
@@ -1325,7 +1342,8 @@ def cut(data, x0, y0, x1, y1, edges, depth, ctx, out):
                     thick_row = band
             thick_col = None
             for band in thick_runs(ctx.cols, left, right, height):
-                if blocked(ctx, band["from"], band["to"], top, bottom, "cols"):
+                if blocked(ctx, band["from"], band["to"], top, bottom, "cols",
+                           region=region):
                     continue
                 if inside_frame(ctx, band["from"], band["to"], top, bottom, "cols"):
                     continue

@@ -218,19 +218,20 @@ Part of the design record; [CLAUDE.md](../CLAUDE.md) is the map.
   algorithm available here separates those pages from the full-page illustrations that
   must *not* be split — 10.4% ink and a 5-cell dark stroke against 45% and 6, on pages
   whose right answers are opposite.
-- **The background estimate is wrong on six of those fifteen pages, and fixing it changed
-  nothing.** `backgroundFor` takes the **median** of the outer 1% ring, and on a page whose
-  artwork bleeds to every edge that ring is bimodal — black at the page's border, paper
-  just inside — so the median lands in the valley between them. Measured: the paper can be
-  `255` while the estimate comes back `147`, `187`, `196`, `200`, `203` or `210`, and
-  `PANEL_INK_DELTA` is a *symmetric* band, so paper 47 above the estimate reads as **ink**
-  and 68–76% of the page maps as ink. The near-white override exists for this and its gate
-  is `hasWhiteSeparator`, which these pages fail. Replacing the median with the ring's
-  dominant mode gets `253` on 22 of the 23 pages and `2` on the one where black really does
-  dominate, against `255` on 16 of 23 for the median — a real improvement, and **not made
-  here**, because forcing the estimate to `255` on all six leaves every one of them at one
-  panel anyway (49–63% ink, still no empty line). It is a correctness fix with no measured
-  payoff on the only sample there is, so it wants its own page and its own evidence.
+- **A bimodal outer ring still has no majority, and its median can land in the valley.**
+  `backgroundFor` takes the **median** of the outer 1% ring; on a page whose artwork bleeds
+  to every edge that ring is bimodal — black at the page's border, paper just inside — so
+  the median lands between them. Measured: the paper can be `255` while the estimate comes
+  back `147`, `187`, `196`, `200`, `203` or `210`, and `PANEL_INK_DELTA` is a *symmetric*
+  band, so paper 47 above the estimate reads as **ink** and 68–76% of the page maps as ink.
+  The near-white override exists for this and its gate is `hasWhiteSeparator`, which these
+  pages fail. When the median is in `[PANEL_BG_MID_LO, PANEL_BG_MID_HI)` and no white
+  separator exists, a near-white ring bin at `PANEL_BG_WHITE_MODE_FRAC` (15%) now selects
+  `255`; that turns chapter 212999 p035's ring mode 1 (41%) / white 255 (20%) / median 84
+  into paper and lets its black separator bars split the page, and changes chapter 171468
+  p080 from one panel to three. Replacing the median with the dominant mode on the 23-page
+  sample gets `253` on 22 pages and `2` on the one where black dominates; that broader
+  change remains unmeasured beyond that sample.
 - **The panel scan is not the reference's scan, and three measured differences are
   live.** They are named as *measured* rather than suspected, so nobody re-derives
   them, and none of them is known to matter on a normal page:
