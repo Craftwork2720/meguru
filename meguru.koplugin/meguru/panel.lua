@@ -73,6 +73,8 @@ local PANEL_SHEAR_STEEP_SLOPE = 0.150
 local PANEL_SHEAR_MIN_GUTTER = 2
 
 local PANEL_SHEAR_INK_RATIO = 0
+-- A slanted cut can overlap row boxes by a hair; only real overlap defers.
+local PANEL_ROW_OVERLAP_FRAC = 0.05
 
 local PANEL_SHEAR_FIT_MIN_SAMPLES = 8
 local PANEL_SHEAR_FIT_MIN_FRAC = 0.25
@@ -1852,7 +1854,9 @@ local function sortReadingOrder(panels, manga)
             if item_index > 1 then
                 local bottom = panel.y + math.max(1, panel.h)
                 for later_index = row_index + 1, #rows do
-                    if rows[later_index].top >= bottom then
+                    local margin = math.min(math.max(1, panel.h),
+                        rows[later_index].min_h) * PANEL_ROW_OVERLAP_FRAC
+                    if rows[later_index].top >= bottom - margin then
                         break -- later rows start below this panel: no overlap
                     end
                     for _, later in ipairs(rows[later_index].members) do
