@@ -93,6 +93,7 @@ local PANEL_SHEAR_MIN_GUTTER = 2
 local PANEL_SHEAR_INK_RATIO = 0.005
 -- A slanted cut can overlap row boxes by a hair; only real overlap defers.
 local PANEL_ROW_OVERLAP_FRAC = 0.05
+local PANEL_LEAN_OVERLAP_MIN = 0.5
 
 local PANEL_SHEAR_FIT_MIN_SAMPLES = 8
 local PANEL_SHEAR_FIT_MIN_FRAC = 0.25
@@ -2497,8 +2498,20 @@ local function buildRows(panels)
     return rows
 end
 
--- A leaning panel's box overlaps its neighbour; compare the centre to the edge.
+-- Leaning boxes overlap; the centre past the edge still leads.
 local function isLeadingOf(later, panel, manga)
+    if manga then
+        if later.x >= panel.x + panel.w then
+            return true
+        end
+    elseif later.x + later.w <= panel.x then
+        return true
+    end
+    local overlap = math.min(panel.y + panel.h, later.y + later.h)
+        - math.max(panel.y, later.y)
+    if overlap < math.min(panel.h, later.h) * PANEL_LEAN_OVERLAP_MIN then
+        return false
+    end
     local mid = later.x + later.w / 2
     if manga then
         return mid > panel.x + panel.w

@@ -731,9 +731,10 @@ shortest member seen so far — measured against the row's *fixed* top and never
 from the previous member, which is what stops a staircase of slightly lower panels
 from growing one row down the page. Each row is then sorted left-to-right for a comic
 and right-to-left for a manga, and a panel that sits beside a tall later-row neighbour
-is held until after it (the `1,2,3,5,6,7,4` order). A later panel leads when its centre
-lies past this panel's leading edge, because the boxes of leaning panels overlap each
-other (chapter 214662 p8 reads right column top-to-bottom before the tall left panel).
+is held until after it (the `1,2,3,5,6,7,4` order). When leaning panels' boxes overlap,
+a later panel still leads if its centre lies past this panel's leading edge and they
+overlap vertically by at least half the shorter panel (chapter 214662 p8 reads right
+column top-to-bottom before the tall left panel).
 The direction comes from
 `Reader.panelZoomMode(ui)`, which reads `ui.view.inverse_reading_order` first — the
 resolved value, which is what turning a page already obeys — and falls back to the
