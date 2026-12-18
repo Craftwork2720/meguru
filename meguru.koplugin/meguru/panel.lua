@@ -2497,11 +2497,13 @@ local function buildRows(panels)
     return rows
 end
 
+-- A leaning panel's box overlaps its neighbour; compare the centre to the edge.
 local function isLeadingOf(later, panel, manga)
+    local mid = later.x + later.w / 2
     if manga then
-        return later.x >= panel.x + panel.w
+        return mid > panel.x + panel.w
     end
-    return later.x + later.w <= panel.x
+    return mid < panel.x
 end
 
 local function sortReadingOrder(panels, manga)
