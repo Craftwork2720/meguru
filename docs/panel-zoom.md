@@ -263,7 +263,10 @@ always there and the old code threw it away, keeping the integer `split`; `cut`
 now carries the four edges down the recursion and a leaf keeps them. A side the
 *trim* moved inward is the panel's own border and becomes that constant; a side
 still sitting where the region's was was made by a split and keeps the split's
-line.
+line. Projections are clipped to the same four planes while a region has a slanted
+side: the rectangular child also contains a wedge of its sibling beyond that line,
+and counting that wedge fills the empty gutters the next cut looks for (chapter
+168931 p041/p065/p066/p090 all split into their visible panels with it).
 
 A leaf whose edges include a slant is trimmed once more against those four planes
 before it is emitted (`tightBounds`): the rectangular cell inherited from a slanted

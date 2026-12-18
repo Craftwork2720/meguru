@@ -393,18 +393,70 @@ class Ctx:
         self.dark = None
 
 
-def project(data, x0, y0, x1, y1, rows, cols):
+def edges_slanted(edges):
+    if not edges:
+        return False
+    return any(edges[k][1] != 0 for k in ("l", "r", "t", "bo"))
+
+
+def edge_span(edges, y, lo, hi):
+    """The x cells on row y inside all four edge planes, inclusive."""
+    la, lb = edges["l"]
+    ra, rb = edges["r"]
+    ta, tb = edges["t"]
+    ba, bb = edges["bo"]
+    v = math.ceil(la + lb * y)
+    if v > lo:
+        lo = v
+    v = math.floor(ra + rb * y)
+    if v < hi:
+        hi = v
+    if tb > 0:
+        v = math.floor((y - ta) / tb)
+        if v < hi:
+            hi = v
+    elif tb < 0:
+        v = math.ceil((y - ta) / tb)
+        if v > lo:
+            lo = v
+    elif y < ta:
+        return 1, 0
+    if bb > 0:
+        v = math.ceil((y - ba) / bb)
+        if v > lo:
+            lo = v
+    elif bb < 0:
+        v = math.floor((y - ba) / bb)
+        if v < hi:
+            hi = v
+    elif y > ba:
+        return 1, 0
+    return lo, hi
+
+
+def project(data, x0, y0, x1, y1, rows, cols, edges=None):
     """Inclusive bounds, absolute indices - the reference's shape."""
-    w = data.shape[1]
     for x in range(x0, x1 + 1):
         cols[x] = 0
+    if not edges_slanted(edges):
+        for y in range(y0, y1 + 1):
+            row = data[y]
+            cnt = 0
+            for x in range(x0, x1 + 1):
+                if row[x]:
+                    cnt += 1
+                    cols[x] += 1
+            rows[y] = cnt
+        return
     for y in range(y0, y1 + 1):
-        row = data[y]
+        lo, hi = edge_span(edges, y, x0, x1)
         cnt = 0
-        for x in range(x0, x1 + 1):
-            if row[x]:
-                cnt += 1
-                cols[x] += 1
+        if lo <= hi:
+            row = data[y]
+            for x in range(lo, hi + 1):
+                if row[x]:
+                    cnt += 1
+                    cols[x] += 1
         rows[y] = cnt
 
 
@@ -455,28 +507,41 @@ def collect_gutters(proj, frm, to, span, ink_ratio, min_length):
     return guts
 
 
-def project_cols_sheared(data, x0, y0, x1, y1, slope, cols, step):
+def project_cols_sheared(data, x0, y0, x1, y1, slope, cols, step, edges=None):
     for x in range(x0, x1 + 1):
         cols[x] = 0
     ymid = (y0 + y1) // 2
+    slanted = edges_slanted(edges)
     for y in range(y0, y1 + 1, step):
         shift = int(np.floor(slope * (y - ymid) + 0.5))
         row = data[y]
         lo = max(x0, x0 + shift)
         hi = min(x1, x1 + shift)
+        if slanted:
+            elo, ehi = edge_span(edges, y, x0, x1)
+            lo = max(lo, elo)
+            hi = min(hi, ehi)
         for x in range(lo, hi + 1):
             if row[x]:
                 t = x - shift
                 cols[t] += 1
 
 
-def project_rows_sheared(data, x0, y0, x1, y1, slope, rows, step):
+def project_rows_sheared(data, x0, y0, x1, y1, slope, rows, step, edges=None):
     for y in range(y0, y1 + 1):
         rows[y] = 0
     xmid = (x0 + x1) // 2
+    slanted = edges_slanted(edges)
     for y in range(y0, y1 + 1):
         row = data[y]
-        for x in range(x0, x1 + 1, step):
+        xs, xe = x0, x1
+        if slanted:
+            elo, ehi = edge_span(edges, y, x0, x1)
+            if elo > xs:
+                xs = x0 + int(math.ceil((elo - x0) / step)) * step
+            if ehi < xe:
+                xe = ehi
+        for x in range(xs, xe + 1, step):
             if row[x]:
                 t = y - int(np.floor(slope * (x - xmid) + 0.5))
                 if NOCLIP:
@@ -739,7 +804,7 @@ def page_has_hatching(data):
     return thin >= PANEL_HATCH_WIDE_THIN and thick >= PANEL_HATCH_WIDE_THICK
 
 
-def try_slopes(data, left, top, right, bottom, ctx, slope):
+def try_slopes(data, left, top, right, bottom, ctx, slope, edges=None):
     """All viable sheared gutters for one slope: the split is the middle of
     each empty run the sheared projection found."""
     width = right - left + 1
@@ -747,7 +812,8 @@ def try_slopes(data, left, top, right, bottom, ctx, slope):
     step = ctx.shear_step
     ratio = ctx.ink_ratio if SHEAR_LOOSE else PANEL_SHEAR_INK_RATIO
     out = []
-    project_cols_sheared(data, left, top, right, bottom, slope, ctx.cols, step)
+    project_cols_sheared(data, left, top, right, bottom, slope, ctx.cols, step,
+                         edges)
     ymid = (top + bottom) // 2
     for g in collect_gutters(ctx.cols, left, right, height / step,
                              ratio, ctx.min_gutter):
@@ -757,7 +823,8 @@ def try_slopes(data, left, top, right, bottom, ctx, slope):
             b = split + slope * (bottom - ymid)
             if left <= a <= right and left <= b <= right:
                 out.append(("cols", split, g[2]))
-    project_rows_sheared(data, left, top, right, bottom, slope, ctx.rows, step)
+    project_rows_sheared(data, left, top, right, bottom, slope, ctx.rows, step,
+                         edges)
     xmid = (left + right) // 2
     for g in collect_gutters(ctx.rows, top, bottom, width / step,
                              ratio, ctx.min_gutter):
@@ -934,7 +1001,7 @@ def chain_slopes(data, left, top, right, bottom):
     return slopes
 
 
-def find_sheared_split(data, left, top, right, bottom, ctx):
+def find_sheared_split(data, left, top, right, bottom, ctx, edges=None):
     """Score every viable sheared candidate, not the first the ladder meets."""
     original_hint = ctx.slope_hint
     slopes = []
@@ -947,7 +1014,7 @@ def find_sheared_split(data, left, top, right, bottom, ctx):
         nonlocal best
         for slope in to_try:
             for axis, split, glen in try_slopes(data, left, top, right, bottom,
-                                                ctx, slope):
+                                                ctx, slope, edges):
                 if (glen < PANEL_SHEAR_MIN_GUTTER
                         and abs(slope) > PANEL_SHEAR_STEEP_SLOPE):
                     continue
@@ -1162,7 +1229,7 @@ def shear_gap_wide(data, axis, split, slope, left, top, right, bottom):
 def cut(data, x0, y0, x1, y1, edges, depth, ctx, out):
     if x1 < x0 or y1 < y0 or len(out) >= PANEL_MAX_PANELS:
         return
-    project(data, x0, y0, x1, y1, ctx.rows, ctx.cols)
+    project(data, x0, y0, x1, y1, ctx.rows, ctx.cols, edges)
     top, bottom = trim_range(ctx.rows, y0, y1)
     left, right = trim_range(ctx.cols, x0, x1)
     if bottom < top or right < left:
@@ -1170,7 +1237,7 @@ def cut(data, x0, y0, x1, y1, edges, depth, ctx, out):
     bars = trim_edge_bars(data, ctx.dark, left, top, right, bottom)
     if bars:
         left, top, right, bottom = bars
-        project(data, left, top, right, bottom, ctx.rows, ctx.cols)
+        project(data, left, top, right, bottom, ctx.rows, ctx.cols, edges)
         top, bottom = trim_range(ctx.rows, top, bottom)
         left, right = trim_range(ctx.cols, left, right)
     region_ink = sum(ctx.rows[top:bottom + 1])
@@ -1231,21 +1298,21 @@ def cut(data, x0, y0, x1, y1, edges, depth, ctx, out):
                 ) and (min_in_range(ctx.cols, left, right) <= height * PANEL_SHEAR_TRIGGER
                        or min_in_range(ctx.rows, top, bottom) <= width * PANEL_SHEAR_TRIGGER):
             ctx.shear_searches += 1
-            r = find_sheared_split(data, left, top, right, bottom, ctx)
+            r = find_sheared_split(data, left, top, right, bottom, ctx, edges)
             _t(depth, f"  shear -> {r}")
             if r:
                 axis, split = r
                 slope = ctx.slope_hint
                 if axis == "rows":
                     project_rows_sheared(data, left, top, right, bottom, slope,
-                                         ctx.rows, ctx.shear_step)
+                                         ctx.rows, ctx.shear_step, edges)
                     span = (right - left + 1) / ctx.shear_step
                     child_ink = min(
                         mean_in(ctx.rows, top, split - 1, span),
                         mean_in(ctx.rows, split + 1, bottom, span))
                 else:
                     project_cols_sheared(data, left, top, right, bottom, slope,
-                                         ctx.cols, ctx.shear_step)
+                                         ctx.cols, ctx.shear_step, edges)
                     span = (bottom - top + 1) / ctx.shear_step
                     child_ink = min(
                         mean_in(ctx.cols, left, split - 1, span),
@@ -1305,7 +1372,7 @@ def cut(data, x0, y0, x1, y1, edges, depth, ctx, out):
                     return
         if not row_ok and not col_ok and not ctx.disable_lines:
             # The failed sheared search overwrote the shared projections.
-            project(data, left, top, right, bottom, ctx.rows, ctx.cols)
+            project(data, left, top, right, bottom, ctx.rows, ctx.cols, edges)
             def hatch_keep(bands):
                 keep = []
                 for b in bands:

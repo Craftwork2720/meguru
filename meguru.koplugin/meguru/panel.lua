@@ -460,20 +460,87 @@ local function blocked(ctx, x0, x1, y0, y1, axis, min_sides, region)
     return nil
 end
 
+local function edgesSlanted(edges)
+    if not edges then
+        return false
+    end
+    return edges.l.b ~= 0 or edges.r.b ~= 0
+        or edges.t.b ~= 0 or edges.bo.b ~= 0
+end
+
+-- The x cells on row y that lie inside the region's four edge planes.
+local function edgeSpan(edges, y, lo, hi)
+    local l, r, t, bo = edges.l, edges.r, edges.t, edges.bo
+    local v = math.ceil(l.a + l.b * y)
+    if v > lo then
+        lo = v
+    end
+    v = math.floor(r.a + r.b * y)
+    if v < hi then
+        hi = v
+    end
+    local tb = t.b
+    if tb > 0 then
+        v = math.floor((y - t.a) / tb)
+        if v < hi then
+            hi = v
+        end
+    elseif tb < 0 then
+        v = math.ceil((y - t.a) / tb)
+        if v > lo then
+            lo = v
+        end
+    elseif y < t.a then
+        return 1, 0
+    end
+    local bb = bo.b
+    if bb > 0 then
+        v = math.ceil((y - bo.a) / bb)
+        if v > lo then
+            lo = v
+        end
+    elseif bb < 0 then
+        v = math.floor((y - bo.a) / bb)
+        if v < hi then
+            hi = v
+        end
+    elseif y > bo.a then
+        return 1, 0
+    end
+    return lo, hi
+end
+
 -- Inclusive bounds, absolute indices -- trimRange and findWidestGutter agree.
 -- The accumulator is reused by every node, so a node zeroes only its own span.
-local function project(map, x0, y0, x1, y1, rows, cols)
+local function project(map, x0, y0, x1, y1, rows, cols, edges)
     local data, map_w = map.data, map.w
     for x = x0, x1 do
         cols[x] = 0
     end
+    if not edgesSlanted(edges) then
+        for y = y0, y1 do
+            local base = y * map_w
+            local count = 0
+            for x = x0, x1 do
+                if data[base + x] == 1 then
+                    count = count + 1
+                    cols[x] = cols[x] + 1
+                end
+            end
+            rows[y] = count
+        end
+        return
+    end
     for y = y0, y1 do
-        local base = y * map_w
+        local lo, hi = edgeSpan(edges, y, x0, x1)
         local count = 0
-        for x = x0, x1 do
-            if data[base + x] == 1 then
-                count = count + 1
-                cols[x] = cols[x] + 1
+        if lo <= hi then
+            local base = y * map_w
+            for x = lo, hi do
+                if data[base + x] == 1 then
+                    count = count + 1
+                    cols[x] = cols[x] + 1
+                end
             end
         end
         rows[y] = count
@@ -544,12 +611,13 @@ local function collectGutters(projection, from, to, span, ink_ratio, min_length)
     return gutters
 end
 
-local function projectColumnsSheared(map, x0, y0, x1, y1, slope, cols, step)
+local function projectColumnsSheared(map, x0, y0, x1, y1, slope, cols, step, edges)
     for x = x0, x1 do
         cols[x] = 0
     end
     local data, map_w = map.data, map.w
     local ymid = math.floor((y0 + y1) / 2)
+    local slanted = edgesSlanted(edges)
     for y = y0, y1, step do
         local shift = math.floor(slope * (y - ymid) + 0.5)
         local base = y * map_w
@@ -561,6 +629,15 @@ local function projectColumnsSheared(map, x0, y0, x1, y1, slope, cols, step)
         if hi > x1 then
             hi = x1
         end
+        if slanted then
+            local elo, ehi = edgeSpan(edges, y, x0, x1)
+            if elo > lo then
+                lo = elo
+            end
+            if ehi < hi then
+                hi = ehi
+            end
+        end
         for x = lo, hi do
             if data[base + x] == 1 then
                 local target = x - shift
@@ -570,15 +647,26 @@ local function projectColumnsSheared(map, x0, y0, x1, y1, slope, cols, step)
     end
 end
 
-local function projectRowsSheared(map, x0, y0, x1, y1, slope, rows, step)
+local function projectRowsSheared(map, x0, y0, x1, y1, slope, rows, step, edges)
     for y = y0, y1 do
         rows[y] = 0
     end
     local data, map_w = map.data, map.w
     local xmid = math.floor((x0 + x1) / 2)
+    local slanted = edgesSlanted(edges)
     for y = y0, y1 do
         local base = y * map_w
-        for x = x0, x1, step do
+        local xs, xe = x0, x1
+        if slanted then
+            local elo, ehi = edgeSpan(edges, y, x0, x1)
+            if elo > xs then
+                xs = x0 + math.ceil((elo - x0) / step) * step
+            end
+            if ehi < xe then
+                xe = ehi
+            end
+        end
+        for x = xs, xe, step do
             if data[base + x] == 1 then
                 local target = y - math.floor(slope * (x - xmid) + 0.5)
                 if target >= y0 and target <= y1 then
@@ -599,13 +687,14 @@ local function minInRange(projection, from, to)
     return smallest
 end
 
-local function trySlopes(map, left, top, right, bottom, ctx, slope)
+local function trySlopes(map, left, top, right, bottom, ctx, slope, edges)
     local width = right - left + 1
     local height = bottom - top + 1
     local step = ctx.shear_step
     local out = {}
 
-    projectColumnsSheared(map, left, top, right, bottom, slope, ctx.cols, step)
+    projectColumnsSheared(map, left, top, right, bottom, slope, ctx.cols, step,
+        edges)
     local ymid = math.floor((top + bottom) / 2)
     for _, gutter in ipairs(collectGutters(ctx.cols, left, right, height / step,
             PANEL_SHEAR_INK_RATIO, ctx.min_gutter)) do
@@ -619,7 +708,8 @@ local function trySlopes(map, left, top, right, bottom, ctx, slope)
         end
     end
 
-    projectRowsSheared(map, left, top, right, bottom, slope, ctx.rows, step)
+    projectRowsSheared(map, left, top, right, bottom, slope, ctx.rows, step,
+        edges)
     local xmid = math.floor((left + right) / 2)
     for _, gutter in ipairs(collectGutters(ctx.rows, top, bottom, width / step,
             PANEL_SHEAR_INK_RATIO, ctx.min_gutter)) do
@@ -964,7 +1054,7 @@ local function chainSlopes(map, left, top, right, bottom)
 end
 
 -- Score every viable slope before cutting: gutter, balance, then hint.
-local function findShearedSplit(map, left, top, right, bottom, ctx)
+local function findShearedSplit(map, left, top, right, bottom, ctx, edges)
     local original_hint = ctx.slope_hint
     local best
     local function better(length, balance, offset, best_c)
@@ -980,7 +1070,8 @@ local function findShearedSplit(map, left, top, right, bottom, ctx)
         return offset > best_c.offset
     end
     local function evaluate(slope)
-        for _, cand in ipairs(trySlopes(map, left, top, right, bottom, ctx, slope)) do
+        for _, cand in ipairs(trySlopes(map, left, top, right, bottom, ctx, slope,
+                edges)) do
             local axis, split = cand.axis, cand.split
             local ok
             if cand.length < PANEL_SHEAR_MIN_GUTTER
@@ -1499,7 +1590,7 @@ local function cut(map, x0, y0, x1, y1, edges, depth, ctx, out)
         return
     end
 
-    project(map, x0, y0, x1, y1, ctx.rows, ctx.cols)
+    project(map, x0, y0, x1, y1, ctx.rows, ctx.cols, edges)
     local top, bottom = trimRange(ctx.rows, y0, y1)
     local left, right = trimRange(ctx.cols, x0, x1)
     if bottom < top or right < left then
@@ -1508,7 +1599,7 @@ local function cut(map, x0, y0, x1, y1, edges, depth, ctx, out)
     local bars = trimEdgeBars(map, left, top, right, bottom)
     if bars then
         left, top, right, bottom = bars[1], bars[2], bars[3], bars[4]
-        project(map, left, top, right, bottom, ctx.rows, ctx.cols)
+        project(map, left, top, right, bottom, ctx.rows, ctx.cols, edges)
         top, bottom = trimRange(ctx.rows, top, bottom)
         left, right = trimRange(ctx.cols, left, right)
     end
@@ -1570,20 +1661,21 @@ local function cut(map, x0, y0, x1, y1, edges, depth, ctx, out)
             and depth <= PANEL_SHEAR_MAX_DEPTH
             and (minInRange(ctx.cols, left, right) <= height * PANEL_SHEAR_TRIGGER
                 or minInRange(ctx.rows, top, bottom) <= width * PANEL_SHEAR_TRIGGER) then
-            local axis, split = findShearedSplit(map, left, top, right, bottom, ctx)
+            local axis, split = findShearedSplit(map, left, top, right, bottom, ctx,
+                edges)
             if axis then
                 local slope = ctx.slope_hint
                 local child_ink
                 if axis == "rows" then
                     projectRowsSheared(map, left, top, right, bottom, slope,
-                        ctx.rows, ctx.shear_step)
+                        ctx.rows, ctx.shear_step, edges)
                     local span = (right - left + 1) / ctx.shear_step
                     child_ink = math.min(
                         meanIn(ctx.rows, top, split - 1, span),
                         meanIn(ctx.rows, split + 1, bottom, span))
                 else
                     projectColumnsSheared(map, left, top, right, bottom, slope,
-                        ctx.cols, ctx.shear_step)
+                        ctx.cols, ctx.shear_step, edges)
                     local span = (bottom - top + 1) / ctx.shear_step
                     child_ink = math.min(
                         meanIn(ctx.cols, left, split - 1, span),
@@ -1646,7 +1738,7 @@ local function cut(map, x0, y0, x1, y1, edges, depth, ctx, out)
 
         if not row_ok and not col_ok and not ctx.disable_lines then
             -- The failed sheared search overwrote the shared projections.
-            project(map, left, top, right, bottom, ctx.rows, ctx.cols)
+            project(map, left, top, right, bottom, ctx.rows, ctx.cols, edges)
             local whole_region = { left = left, top = top, right = right, bottom = bottom }
             local thick_row
             for _, band in ipairs(thickRuns(ctx.rows, top, bottom, width)) do
