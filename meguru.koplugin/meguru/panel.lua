@@ -91,9 +91,9 @@ local PANEL_SHEAR_MIN_GUTTER = 2
 
 -- One sampled ink cell of noise must not hide a slightly skewed gutter.
 local PANEL_SHEAR_INK_RATIO = 0.005
--- A slanted cut can overlap row boxes by a hair; only real overlap defers.
-local PANEL_ROW_OVERLAP_FRAC = 0.05
-local PANEL_LEAN_OVERLAP_MIN = 0.5
+-- Slanted panel boxes may overlap a little and still form separate bands.
+local PANEL_ORDER_TOL_FRAC = 0.12
+local PANEL_ORDER_CLEAN_FRAC = 0.01
 
 local PANEL_SHEAR_FIT_MIN_SAMPLES = 8
 local PANEL_SHEAR_FIT_MIN_FRAC = 0.25
@@ -2464,68 +2464,123 @@ local function accept(panels, map)
     return true
 end
 
-local function buildRows(panels)
-    local sorted = {}
-    for i, p in ipairs(panels) do
-        sorted[i] = p
-    end
-    table.sort(sorted, function(a, b)
-        if a.y ~= b.y then
-            return a.y < b.y
+local function sortReadingOrder(panels, manga)
+    local function order(items)
+        if #items <= 1 then
+            return items
         end
-        return a.x < b.x
-    end)
+        local min_x, min_y = math.huge, math.huge
+        local max_x, max_y = -math.huge, -math.huge
+        for _, p in ipairs(items) do
+            min_x = math.min(min_x, p.x)
+            min_y = math.min(min_y, p.y)
+            max_x = math.max(max_x, p.x + p.w)
+            max_y = math.max(max_y, p.y + p.h)
+        end
+        local width = max_x - min_x
+        local height = max_y - min_y
 
-    local rows = {}
-    for _, p in ipairs(sorted) do
-        local height = math.max(1, p.h)
-        local best_row, best_distance
-        for _, row in ipairs(rows) do
-            local distance = math.abs(p.y - row.top)
-            local tolerance = math.min(height, row.min_h) * 0.35
-            if distance <= tolerance and (not best_distance or distance < best_distance) then
-                best_row, best_distance = row, distance
+        local function findSplit(axis, frac)
+            local span = axis == "x" and width or height
+            if span <= 0 then
+                return nil
+            end
+            local sorted = {}
+            for i, p in ipairs(items) do
+                sorted[i] = p
+            end
+            if axis == "x" then
+                table.sort(sorted, function(a, b)
+                    local ca = a.x + a.w / 2
+                    local cb = b.x + b.w / 2
+                    if ca ~= cb then
+                        return ca < cb
+                    end
+                    return a.y < b.y
+                end)
+            else
+                table.sort(sorted, function(a, b)
+                    local ca = a.y + a.h / 2
+                    local cb = b.y + b.h / 2
+                    if ca ~= cb then
+                        return ca < cb
+                    end
+                    return a.x < b.x
+                end)
+            end
+            local suffix = {}
+            local edge = math.huge
+            for i = #sorted, 1, -1 do
+                local p = sorted[i]
+                local v = axis == "x" and p.x or p.y
+                if v < edge then
+                    edge = v
+                end
+                suffix[i] = edge
+            end
+            local reach = -math.huge
+            local best_gap, best_at
+            for i = 1, #sorted - 1 do
+                local p = sorted[i]
+                local v = axis == "x" and p.x + p.w or p.y + p.h
+                if v > reach then
+                    reach = v
+                end
+                local gap = suffix[i + 1] - reach
+                if gap >= -span * frac and (not best_gap or gap > best_gap) then
+                    best_gap, best_at = gap, i
+                end
+            end
+            if not best_at then
+                return nil
+            end
+            local first, second = {}, {}
+            for i = 1, best_at do
+                first[#first + 1] = sorted[i]
+            end
+            for i = best_at + 1, #sorted do
+                second[#second + 1] = sorted[i]
+            end
+            return first, second
+        end
+
+        local axis, a, b
+        local y1, y2 = findSplit("y", PANEL_ORDER_CLEAN_FRAC)
+        if y1 then
+            axis, a, b = "y", y1, y2
+        else
+            local x1, x2 = findSplit("x", PANEL_ORDER_CLEAN_FRAC)
+            if x1 then
+                axis, a, b = "x", x1, x2
+            else
+                x1, x2 = findSplit("x", PANEL_ORDER_TOL_FRAC)
+                if x1 then
+                    axis, a, b = "x", x1, x2
+                else
+                    y1, y2 = findSplit("y", PANEL_ORDER_TOL_FRAC)
+                    if y1 then
+                        axis, a, b = "y", y1, y2
+                    end
+                end
             end
         end
-        if not best_row then
-            best_row = { top = p.y, min_h = height, members = {} }
-            rows[#rows + 1] = best_row
-        else
-            best_row.min_h = math.min(best_row.min_h, height)
+        if axis then
+            local first, second = a, b
+            if axis == "x" and manga then
+                first, second = b, a
+            end
+            local out = order(first)
+            for _, p in ipairs(order(second)) do
+                out[#out + 1] = p
+            end
+            return out
         end
-        best_row.members[#best_row.members + 1] = p
-    end
-    return rows
-end
-
--- Leaning boxes overlap; the centre past the edge still leads.
-local function isLeadingOf(later, panel, manga)
-    if manga then
-        if later.x >= panel.x + panel.w then
-            return true
+        local sorted = {}
+        for i, p in ipairs(items) do
+            sorted[i] = p
         end
-    elseif later.x + later.w <= panel.x then
-        return true
-    end
-    local overlap = math.min(panel.y + panel.h, later.y + later.h)
-        - math.max(panel.y, later.y)
-    if overlap < math.min(panel.h, later.h) * PANEL_LEAN_OVERLAP_MIN then
-        return false
-    end
-    local mid = later.x + later.w / 2
-    if manga then
-        return mid > panel.x + panel.w
-    end
-    return mid < panel.x
-end
-
-local function sortReadingOrder(panels, manga)
-    local rows = buildRows(panels)
-    local sorted = {}
-    local deferred = {}
-    for row_index, row in ipairs(rows) do
-        table.sort(row.members, function(a, b)
-            if a.x == b.x then
+        table.sort(sorted, function(a, b)
+            if a.y ~= b.y then
                 return a.y < b.y
             end
             if manga then
@@ -2533,48 +2588,11 @@ local function sortReadingOrder(panels, manga)
             end
             return a.x < b.x
         end)
-        for item_index, panel in ipairs(row.members) do
-            local defer_until = row_index
-            if item_index > 1 then
-                local bottom = panel.y + math.max(1, panel.h)
-                for later_index = row_index + 1, #rows do
-                    local margin = math.min(math.max(1, panel.h),
-                        rows[later_index].min_h) * PANEL_ROW_OVERLAP_FRAC
-                    if rows[later_index].top >= bottom - margin then
-                        break -- later rows start below this panel: no overlap
-                    end
-                    for _, later in ipairs(rows[later_index].members) do
-                        if isLeadingOf(later, panel, manga) then
-                            defer_until = later_index
-                            break
-                        end
-                    end
-                end
-            end
-            if defer_until > row_index then
-                deferred[defer_until] = deferred[defer_until] or {}
-                table.insert(deferred[defer_until], panel)
-            else
-                sorted[#sorted + 1] = panel
-            end
-        end
-        if deferred[row_index] then
-            for _, panel in ipairs(deferred[row_index]) do
-                sorted[#sorted + 1] = panel
-            end
-            deferred[row_index] = nil
-        end
+        return sorted
     end
-    -- The loop above already flushes every hold; this guards a future change to it.
-    for row_index = 1, #rows do
-        if deferred[row_index] then
-            for _, panel in ipairs(deferred[row_index]) do
-                sorted[#sorted + 1] = panel
-            end
-            deferred[row_index] = nil
-        end
-    end
-    for i, panel in ipairs(sorted) do
+
+    local ordered = order(panels)
+    for i, panel in ipairs(ordered) do
         panels[i] = panel
     end
     return panels

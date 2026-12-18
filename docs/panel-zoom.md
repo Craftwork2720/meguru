@@ -725,16 +725,16 @@ panel `Panel.indexAt` finds under the touch, and it passes a **constant** direct
 in the detector the mode orders the list and nothing else, and this function returns a
 rectangle rather than an index, so the order cannot reach the answer.
 
-**Order is a reading direction, and the direction is the book's.** The list is grouped
-into rows by each panel's **top edge**, with a tolerance that shrinks with the
-shortest member seen so far — measured against the row's *fixed* top and never chained
-from the previous member, which is what stops a staircase of slightly lower panels
-from growing one row down the page. Each row is then sorted left-to-right for a comic
-and right-to-left for a manga, and a panel that sits beside a tall later-row neighbour
-is held until after it (the `1,2,3,5,6,7,4` order). When leaning panels' boxes overlap,
-a later panel still leads if its centre lies past this panel's leading edge and they
-overlap vertically by at least half the shorter panel (chapter 214662 p8 reads right
-column top-to-bottom before the tall left panel).
+**Order is a reading direction, and the direction is the book's.** The list is split
+recursively by the widest gap between two groups ordered by panel centre: a horizontal
+cut clean to `PANEL_ORDER_CLEAN_FRAC` (1% of the span) first, then a clean vertical
+one, then a vertical cut within `PANEL_ORDER_TOL_FRAC` (12%) because leaning panel
+boxes overlap, then a horizontal cut within that tolerance. Horizontal splits run
+top-to-bottom; vertical ones run left-to-right for a comic and right-to-left for a
+manga. This reads leaning columns top-to-bottom before their neighbour instead of
+letting a wide bounding box merge rows (chapter 214662 p8/p56/p57: p56 reads its right
+column `1,4` then the left block, p57 reads the right leaning column `1,3` first).
+A region with no valid split falls back to top edge then x in the book's direction.
 The direction comes from
 `Reader.panelZoomMode(ui)`, which reads `ui.view.inverse_reading_order` first — the
 resolved value, which is what turning a page already obeys — and falls back to the
