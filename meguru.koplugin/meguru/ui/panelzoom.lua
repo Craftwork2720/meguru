@@ -222,6 +222,8 @@ local PanelViewer = ImageViewer:extend{
     meguru_rotate_button = nil,
     _meguru_warm = nil,
     _meguru_handoff_pending = nil,
+    -- Opened by a page crossing: its init refresh is the only one needed.
+    meguru_handoff = nil,
 }
 
 -- Bound unconditionally: a D-pad device answers hasDPad(), not hasKeys().
@@ -479,6 +481,10 @@ end
 
 function PanelViewer:onShow()
     self:meguruArmWarm()
+    if self.meguru_handoff then
+        -- update() already queued the "ui" refresh; a show full flash is extra.
+        return true
+    end
     return ImageViewer.onShow(self)
 end
 
@@ -614,6 +620,17 @@ function PanelViewer:onSwipe(arg, ges)
     return ret
 end
 
+-- Run a crossing step without the old close flash or the covered reader's refresh.
+local function withoutDirty(fn)
+    local set_dirty = UIManager.setDirty
+    UIManager.setDirty = function() end
+    local ok, err = pcall(fn)
+    UIManager.setDirty = set_dirty
+    if not ok then
+        error(err, 0)
+    end
+end
+
 -- Panels, then close, then GotoPage, then open: that order is load-bearing.
 function PanelViewer:meguruHandoff(direction)
     if self._meguru_handoff_pending then
@@ -654,8 +671,16 @@ function PanelViewer:meguruHandoff(direction)
             else
                 reason = "no connection"
             end
-            UIManager:close(this)
-            ui:handleEvent(Event:new("GotoPage", page))
+            local quiet = panels ~= nil and not Settings.get("refresh_each_page")
+            local function advance()
+                UIManager:close(this)
+                ui:handleEvent(Event:new("GotoPage", page))
+            end
+            if quiet then
+                withoutDirty(advance)
+            else
+                advance()
+            end
             if panels then
                 local index = (direction == "next") and 1 or #panels
                 -- Coming back, open the last panel at its end; a crossing flag.
@@ -665,7 +690,14 @@ function PanelViewer:meguruHandoff(direction)
                     at_end = direction == "previous",
                     buttons_visible = show_buttons,
                 } or nil
-                PanelZoom.open(ui, page, panels, index, mode, rotate, opts)
+                local ok_open, shown = pcall(PanelZoom.open, ui, page, panels,
+                    index, mode, rotate, opts, quiet)
+                if quiet and not (ok_open and shown) then
+                    UIManager:setDirty(ui.dialog, "partial")
+                end
+                if not ok_open then
+                    error(shown, 0)
+                end
             else
                 logger.dbg("Meguru: panel zoom crossed to page", page,
                     "with no page to show:", tostring(reason))
@@ -1183,7 +1215,7 @@ end
 
 -- mode, then rotate: two adjacent strings, and swapping them is silent.
 -- Returns false when there is nothing to show; the caller falls back to stock.
-function PanelZoom.open(ui, page, panels, index, mode, rotate, opts)
+function PanelZoom.open(ui, page, panels, index, mode, rotate, opts, handoff)
     local doc = ui and ui.document
     local free = opts and opts.free
     if not (doc and (free or (panels and #panels > 0))) then
@@ -1252,6 +1284,7 @@ function PanelZoom.open(ui, page, panels, index, mode, rotate, opts)
         -- for truthiness: nil here is a dead `panel cut` button.
         view = opts,
         meguru_free = free_state,
+        meguru_handoff = handoff == true,
         image = images,
         -- Not a count: stock tests _images_list_nb > 1 to build the progress bar.
         images_list_nb = 1,

@@ -971,8 +971,12 @@ a page turn can reach `installEndOfBookHook` and swap the whole reader out — a
 still on the stack would float above a different book; then `GotoPage` (exact, unlike
 `PageForward`, which is a "next view" that is a page only because this plugin forces
 `page_scroll` off); then open the new viewer against the layout that resulted. The
-panel lookup is gated on `hasConnection()`. The cost, accepted: the reader paints the
-new page under the viewer, so a boundary crossing is one extra e-ink pass.
+panel lookup is gated on `hasConnection()`. The viewer opened by that crossing is
+marked as a handoff: its init `update()` already queued the same `"ui"` refresh a panel
+step uses, so its `onShow` skips stock's full flash. The old viewer's close and the
+covered reader's `GotoPage` run with `UIManager.setDirty` muted for that crossing, so
+the close's `flashui` and the reader's `partial` do not combine into the first panel's
+refresh. With `Full refresh on every page turn` on, those refreshes are left alone.
 
 **A step is not replayed before the panel it landed on is shown.** Taps, swipes and
 arrows all pass through `meguruStepBlocked`. A new viewer drops steps until its first
