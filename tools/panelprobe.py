@@ -98,11 +98,28 @@ PANEL_TEXT_BORDER_FRAC = 0.60
 PANEL_TEXT_BORDER_SMALL_FRAC = 0.60
 PANEL_TEXT_LEAF_FRAC = 0.90
 PANEL_TEXT_CHILD_FRAC = 0.55
+PANEL_STRAIGHT_TEXT_FRAC = 0.85
 PANEL_TEXT_CHILD_AREA_FRAC = 0.35
 PANEL_SPARSE_INK_FRAC = 0.15
+PANEL_DARK_SPLASH_COVER = 0.90
+PANEL_DARK_SPLASH_SIDES = 2
+PANEL_OCCLUDED_GUTTER_INK = 0.10
+PANEL_OCCLUDED_MEAN_INK = 0.03
+PANEL_OCCLUDED_GUTTER_MAX_THICK = 28
+PANEL_OCCLUDED_LINE_SUPPORT = 0.60
+PANEL_OCCLUDED_LINE_NEAR = 4
+PANEL_OCCLUDED_COVER = 0.75
+PANEL_OCCLUDED_GAP_FRAC = 0.15
+PANEL_OCCLUDED_ANCHOR_FRAC = 0.12
+PANEL_OCCLUDED_CHILD_INK = 0.06
+PANEL_OCCLUDED_MAX_DEPTH = 3
 # A drawn panel border is a thin ink band standing out of its neighbours.
 PANEL_LINE_SUPPORT = 0.85
+PANEL_LINE_SOFT = 0.78
 PANEL_LINE_SHARP = 0.85
+PANEL_LINE_DARK_CONTRAST = 0.45
+PANEL_LINE_GUTTER_CLEAR = 0.85
+PANEL_LINE_GUTTER_PAIR = 0.70
 PANEL_LINE_MAX_THICK = 6
 PANEL_LINE_THIN_MAX = 2
 PANEL_LINE_VETO_SIDES = 2
@@ -555,7 +572,7 @@ def min_in_range(proj, frm, to):
     return min(proj[frm:to + 1])
 
 
-def line_bands(projection, frm, to, span, support=None):
+def line_bands(projection, frm, to, span, support=None, soften=False):
     """Thin ink bands standing out of their neighbours: drawn panel borders."""
     if support is None:
         support = PANEL_LINE_SUPPORT
@@ -574,7 +591,21 @@ def line_bands(projection, frm, to, span, support=None):
                 lo = projection[a - 1] if a - 1 >= frm else 0
                 hi = projection[b + 1] if b + 1 <= to else 0
                 sharp = (projection[a] + projection[b]) / 2
-                if max(lo, hi) < sharp * PANEL_LINE_SHARP:
+                add = max(lo, hi) < sharp * PANEL_LINE_SHARP
+                if soften and not add and thick == 1:
+                    soft = span * PANEL_LINE_SOFT
+                    if max(lo, hi) >= soft:
+                        if lo >= hi:
+                            a -= 1
+                        else:
+                            b += 1
+                        thick = 2
+                        lo = projection[a - 1] if a - 1 >= frm else 0
+                        hi = projection[b + 1] if b + 1 <= to else 0
+                        sharp = (projection[a] + projection[b]) / 2
+                        add = (sharp >= span * support
+                               and max(lo, hi) < sharp * PANEL_LINE_SHARP)
+                if add:
                     bands.append({"from": a, "to": b, "thick": thick,
                                   "support": sharp / span})
             index = b + 1
@@ -701,6 +732,164 @@ def edge_strip(ctx, axis, frm, to, left, top, right, bottom):
         if bottom == ctx.h - 1 and bottom - to <= ctx.h * PANEL_LINE_EDGE_STRIP:
             return True
     return False
+
+
+def body_covers_region(ctx, left, top, right, bottom):
+    for b in ctx.bodies:
+        if (b["x"] <= left and b["x"] + b["w"] - 1 >= right
+                and b["y"] <= top and b["y"] + b["h"] - 1 >= bottom):
+            return True
+    return False
+
+
+def line_in_outer_body(ctx, left, top, right, bottom):
+    for b in ctx.bodies:
+        if (b["sides"] < PANEL_LINE_FRAME_SIDES
+                and b["x"] <= left and b["x"] + b["w"] - 1 >= right
+                and b["y"] <= top and b["y"] + b["h"] - 1 >= bottom
+                and (b["x"] < left or b["x"] + b["w"] - 1 > right
+                     or b["y"] < top or b["y"] + b["h"] - 1 > bottom)):
+            return True
+    return False
+
+
+def line_band_dark(ctx, axis, a, b, lo, hi):
+    band = ctx.luma[a:b + 1, lo:hi + 1] if axis == "rows" else \
+        ctx.luma[lo:hi + 1, a:b + 1]
+    mean = float(band.mean()) if band.size else float(ctx.bg)
+    return abs(mean - ctx.bg) >= ctx.bg * PANEL_LINE_DARK_CONTRAST
+
+
+def line_beside_gutter(projection, a, b, frm, to, span):
+    def clear(s0, s1):
+        if s0 < frm or s1 > to:
+            return 0.0
+        ink = sum(projection[s0:s1 + 1])
+        return 1 - ink / (span * (s1 - s0 + 1))
+
+    def peak(s0, s1):
+        best = 0
+        for i in range(max(frm, s0), min(to, s1) + 1):
+            if projection[i] > best:
+                best = projection[i]
+        return best
+
+    need = span * PANEL_LINE_GUTTER_PAIR
+    left = (clear(a - 2, a - 1) >= PANEL_LINE_GUTTER_CLEAR
+            and peak(a - 5, a - 3) >= need)
+    right = (clear(b + 1, b + 2) >= PANEL_LINE_GUTTER_CLEAR
+             and peak(b + 3, b + 5) >= need)
+    return left or right
+
+
+def line_through_body_ok(projection, a, b, left, top, right, bottom, axis, covered):
+    if not covered:
+        return False
+    if axis == "rows":
+        return line_beside_gutter(projection, a, b, top, bottom, right - left + 1)
+    return line_beside_gutter(projection, a, b, left, right, bottom - top + 1)
+
+
+def near_occluded_line(a, b, lines):
+    for line in lines:
+        if line["to"] < a:
+            gap = a - line["to"] - 1
+        elif line["from"] > b:
+            gap = line["from"] - b - 1
+        else:
+            gap = 0
+        if 0 <= gap <= PANEL_OCCLUDED_LINE_NEAR and line["thick"] >= 2:
+            return True
+    return False
+
+
+def occluded_band_stats(data, axis, a, b, left, top, right, bottom):
+    if axis == "rows":
+        occ = data[a:b + 1, left:right + 1].any(axis=0)
+    else:
+        occ = data[top:bottom + 1, a:b + 1].any(axis=1)
+    length = len(occ)
+    clear = int((~occ).sum())
+    if clear == 0:
+        return None
+    max_run = run = 0
+    for hit in occ:
+        if hit:
+            run += 1
+            if run > max_run:
+                max_run = run
+        else:
+            run = 0
+    first = int(np.argmax(~occ))
+    last = length - 1 - int(np.argmax((~occ)[::-1]))
+    return clear / length, max_run, first, length - 1 - last
+
+
+def find_occluded_band(data, axis, projection, left, top, right, bottom, ctx):
+    width, height = right - left + 1, bottom - top + 1
+    rows = axis == "rows"
+    frm, to = (top, bottom) if rows else (left, right)
+    span = width if rows else height
+    lines = line_bands(projection, frm, to, span, PANEL_OCCLUDED_LINE_SUPPORT)
+    cap = span * PANEL_OCCLUDED_GUTTER_INK
+    best = None
+    start = None
+    for i in range(frm, to + 1):
+        if projection[i] <= cap:
+            if start is None:
+                start = i
+        else:
+            if start is not None:
+                finish = i - 1
+                thick = finish - start + 1
+                if (start > frm and finish < to
+                        and 2 <= thick <= PANEL_OCCLUDED_GUTTER_MAX_THICK
+                        and near_occluded_line(start, finish, lines)
+                        and (best is None or thick > best[2])):
+                    stats = occluded_band_stats(data, axis, start, finish,
+                                                left, top, right, bottom)
+                    ok = stats is not None
+                    if ok:
+                        cover, max_run, edge0, edge1 = stats
+                        ok = (cover >= PANEL_OCCLUDED_COVER
+                              and max_run <= span * PANEL_OCCLUDED_GAP_FRAC
+                              and edge0 <= span * PANEL_OCCLUDED_ANCHOR_FRAC
+                              and edge1 <= span * PANEL_OCCLUDED_ANCHOR_FRAC
+                              and sum_in(projection, start, finish)
+                              <= span * thick * PANEL_OCCLUDED_MEAN_INK)
+                    if ok:
+                        if rows:
+                            ok = (not inside_frame(ctx, left, right, start, finish, "rows")
+                                  and not edge_strip(ctx, "rows", start, finish,
+                                                     left, top, right, bottom)
+                                  and splittable(ctx, left, top, right, start - 1,
+                                                 left, finish + 1, right, bottom)
+                                  and min(mean_in(projection, top, start - 1, width),
+                                          mean_in(projection, finish + 1, bottom, width))
+                                  >= PANEL_OCCLUDED_CHILD_INK)
+                        else:
+                            ok = (not inside_frame(ctx, start, finish, top, bottom, "cols")
+                                  and not edge_strip(ctx, "cols", start, finish,
+                                                     left, top, right, bottom)
+                                  and splittable(ctx, left, top, start - 1, bottom,
+                                                 finish + 1, top, right, bottom)
+                                  and min(mean_in(projection, left, start - 1, height),
+                                          mean_in(projection, finish + 1, right, height))
+                                  >= PANEL_OCCLUDED_CHILD_INK)
+                    if ok:
+                        best = (start, finish, thick)
+            start = None
+    return best
+
+
+def find_occluded_gutter(data, left, top, right, bottom, ctx):
+    row = find_occluded_band(data, "rows", ctx.rows, left, top, right, bottom, ctx)
+    col = find_occluded_band(data, "cols", ctx.cols, left, top, right, bottom, ctx)
+    if row and (not col or row[2] >= col[2]):
+        return "rows", row[0], row[1]
+    if col:
+        return "cols", col[0], col[1]
+    return None
 
 
 def strip_edge_bars(data, dark):
@@ -1100,18 +1289,54 @@ def sum_in(projection, frm, to):
     return sum(projection[frm:to + 1])
 
 
+def child_body(ctx, x0, y0, x1, y1, caption):
+    for b in ctx.bodies:
+        ix0, iy0 = max(x0, b["x"]), max(y0, b["y"])
+        ix1 = min(x1, b["x"] + b["w"] - 1)
+        iy1 = min(y1, b["y"] + b["h"] - 1)
+        if (ix1 >= ix0 and iy1 >= iy0
+                and b["sides"] >= 3
+                and (ix1 - ix0 + 1) * (iy1 - iy0 + 1)
+                >= b["w"] * b["h"] * 0.6):
+            if not caption:
+                return True
+            long_side, short_side = max(b["w"], b["h"]), min(b["w"], b["h"])
+            if long_side < short_side * 2.5:
+                return True
+    return False
+
+
+def child_has_panel_body(ctx, x0, y0, x1, y1):
+    return child_body(ctx, x0, y0, x1, y1, False)
+
+
+def child_has_caption_body(ctx, x0, y0, x1, y1):
+    return child_body(ctx, x0, y0, x1, y1, True)
+
+
 def line_child_is_text(ctx, x0, y0, x1, y1, ink, region_area):
     area = (x1 - x0 + 1) * (y1 - y0 + 1)
     if (ink > 0 and area < region_area * PANEL_TEXT_CHILD_AREA_FRAC
             and leaf_small_ink(ctx.small_mask, ctx.w, x0, y0, x1, y1)
-            >= ink * PANEL_TEXT_CHILD_FRAC):
+            >= ink * PANEL_TEXT_CHILD_FRAC
+            and not child_has_panel_body(ctx, x0, y0, x1, y1)):
+        return True
+    return False
+
+
+def straight_child_is_text(ctx, x0, y0, x1, y1, ink, region_area):
+    area = (x1 - x0 + 1) * (y1 - y0 + 1)
+    if (ink > 0 and area < region_area * PANEL_TEXT_CHILD_AREA_FRAC
+            and leaf_small_ink(ctx.small_mask, ctx.w, x0, y0, x1, y1)
+            >= ink * PANEL_STRAIGHT_TEXT_FRAC):
         return True
     return False
 
 
 def rect_child_is_text(data, ctx, x0, y0, x1, y1, region_area):
     area = (x1 - x0 + 1) * (y1 - y0 + 1)
-    if area >= region_area * PANEL_TEXT_CHILD_AREA_FRAC:
+    if (area >= region_area * PANEL_TEXT_CHILD_AREA_FRAC
+            or child_has_panel_body(ctx, x0, y0, x1, y1)):
         return False
     region = data[y0:y1 + 1, x0:x1 + 1]
     mask = ctx.small_mask.reshape(data.shape)[y0:y1 + 1, x0:x1 + 1]
@@ -1129,7 +1354,8 @@ def emit_leaf(x0, y0, x1, y1, ink, ctx, out, edges):
         return
     if (ink > 0 and w * h * 2 < ctx.w * ctx.h
             and leaf_small_ink(ctx.small_mask, ctx.w, x0, y0, x1, y1)
-            >= ink * PANEL_TEXT_LEAF_FRAC):
+            >= ink * PANEL_TEXT_LEAF_FRAC
+            and not child_has_caption_body(ctx, x0, y0, x1, y1)):
         return
     out.append((x0, y0, w, h, ink, edges))
 
@@ -1275,9 +1501,18 @@ def cut(data, x0, y0, x1, y1, edges, depth, ctx, out):
                       f"{col_hit['x']},{col_hit['y']} {col_hit['w']}x{col_hit['h']}")
         row_ok = row_len > 0 and not row_hit
         col_ok = col_len > 0 and not col_hit
+        region_area = width * height
         if row_ok and inside_side_frames(data, left, right, top, bottom,
                                          row[0], row[1]):
             row_ok = False
+        if (col_ok
+                and not child_has_panel_body(ctx, left, top, col[0] - 1, bottom)
+                and not child_has_panel_body(ctx, col[1] + 1, top, right, bottom)
+                and (straight_child_is_text(ctx, left, top, col[0] - 1, bottom,
+                        sum_in(ctx.cols, left, col[0] - 1), region_area)
+                    or straight_child_is_text(ctx, col[1] + 1, top, right, bottom,
+                        sum_in(ctx.cols, col[1] + 1, right), region_area))):
+            col_ok = False
         _t(depth, f"  straight rows={row[0]}..{row[1]} len={row_len}"
                   f"  cols={col[0]}..{col[1]} len={col_len}")
         if row_ok and (not col_ok or row_len >= col_len):
@@ -1447,15 +1682,25 @@ def cut(data, x0, y0, x1, y1, edges, depth, ctx, out):
                     depth + 1, ctx, out)
                 return
 
+            outer_body = line_in_outer_body(ctx, left, top, right, bottom)
+            covered_region = body_covers_region(ctx, left, top, right, bottom)
             line_row = None
-            for band in hatch_keep(line_bands(ctx.rows, top, bottom, width)):
+            for band in hatch_keep(line_bands(ctx.rows, top, bottom, width,
+                                              PANEL_LINE_SUPPORT, True)):
                 if band["thick"] > PANEL_LINE_THIN_MAX:
                     continue
-                if blocked(ctx, left, right, band["from"], band["to"], "rows",
-                           PANEL_LINE_VETO_SIDES):
+                if not (not outer_body
+                        or line_band_dark(ctx, "rows", band["from"], band["to"],
+                                          left, right)):
                     continue
-                if inside_frame(ctx, left, right, band["from"], band["to"], "rows"):
-                    continue
+                if not line_through_body_ok(ctx.rows, band["from"], band["to"],
+                                            left, top, right, bottom, "rows",
+                                            covered_region):
+                    if blocked(ctx, left, right, band["from"], band["to"], "rows",
+                               PANEL_LINE_VETO_SIDES):
+                        continue
+                    if inside_frame(ctx, left, right, band["from"], band["to"], "rows"):
+                        continue
                 if edge_strip(ctx, "rows", band["from"], band["to"],
                               left, top, right, bottom):
                     continue
@@ -1481,14 +1726,22 @@ def cut(data, x0, y0, x1, y1, edges, depth, ctx, out):
                 if line_row is None or band["support"] > line_row["support"]:
                     line_row = band
             line_col = None
-            for band in hatch_keep(line_bands(ctx.cols, left, right, height)):
+            for band in hatch_keep(line_bands(ctx.cols, left, right, height,
+                                              PANEL_LINE_SUPPORT, True)):
                 if band["thick"] > PANEL_LINE_THIN_MAX:
                     continue
-                if blocked(ctx, band["from"], band["to"], top, bottom, "cols",
-                           PANEL_LINE_VETO_SIDES):
+                if not (not outer_body
+                        or line_band_dark(ctx, "cols", band["from"], band["to"],
+                                          top, bottom)):
                     continue
-                if inside_frame(ctx, band["from"], band["to"], top, bottom, "cols"):
-                    continue
+                if not line_through_body_ok(ctx.cols, band["from"], band["to"],
+                                            left, top, right, bottom, "cols",
+                                            covered_region):
+                    if blocked(ctx, band["from"], band["to"], top, bottom, "cols",
+                               PANEL_LINE_VETO_SIDES):
+                        continue
+                    if inside_frame(ctx, band["from"], band["to"], top, bottom, "cols"):
+                        continue
                 if edge_strip(ctx, "cols", band["from"], band["to"],
                               left, top, right, bottom):
                     continue
@@ -1534,6 +1787,25 @@ def cut(data, x0, y0, x1, y1, edges, depth, ctx, out):
                     {"l": (line_col["to"] + 1, 0.0), "r": er, "t": et, "bo": ebo},
                     depth + 1, ctx, out)
                 return
+            if not ctx.thick_found and depth <= PANEL_OCCLUDED_MAX_DEPTH:
+                occ = find_occluded_gutter(data, left, top, right, bottom, ctx)
+                if occ:
+                    axis, frm, to = occ
+                    if axis == "rows":
+                        cut(data, left, top, right, frm - 1,
+                            {"l": el, "r": er, "t": et, "bo": (frm - 1, 0.0)},
+                            depth + 1, ctx, out)
+                        cut(data, left, to + 1, right, bottom,
+                            {"l": el, "r": er, "t": (to + 1, 0.0), "bo": ebo},
+                            depth + 1, ctx, out)
+                        return
+                    cut(data, left, top, frm - 1, bottom,
+                        {"l": el, "r": (frm - 1, 0.0), "t": et, "bo": ebo},
+                        depth + 1, ctx, out)
+                    cut(data, to + 1, top, right, bottom,
+                        {"l": (to + 1, 0.0), "r": er, "t": et, "bo": ebo},
+                        depth + 1, ctx, out)
+                    return
     if any(abs(edge[1]) > 1e-9 for edge in (el, er, et, ebo)):
         tight = tight_bounds(data, left, top, right, bottom, el, er, et, ebo)
         if tight is not None:
@@ -1574,6 +1846,8 @@ def detect(path):
 
     ctx = Ctx(sw, sh)
     ctx.dark = dark
+    ctx.luma = L
+    ctx.bg = bg
     ctx.dark_bg = bg < PANEL_DARK_BG_LUMA
     ctx.ink_ratio = (PANEL_DARK_GUTTER_INK_RATIO if ctx.dark_bg
                      else PANEL_GUTTER_INK_RATIO)
@@ -1591,6 +1865,14 @@ def detect(path):
                       or not has_long_ink_line(data)))
     sparse_page = (ink > 0 and ink < sw * sh * PANEL_SPARSE_INK_FRAC
                    and not has_long_ink_line(data))
+    dark_splash = False
+    if bg < PANEL_BG_MID_LO:
+        for b in bodies:
+            if (PANEL_BODY_FRAME_MIN <= b["sides"] < PANEL_DARK_SPLASH_SIDES
+                    and b["w"] >= sw * PANEL_DARK_SPLASH_COVER
+                    and b["h"] >= sh * PANEL_DARK_SPLASH_COVER):
+                dark_splash = True
+                break
     ctx.bodies = [b for b in bodies if b["sides"] >= PANEL_BODY_FRAME_MIN]
     print(f"bodies {len(bodies)} -> framed {len(ctx.bodies)}"
           + ("".join(f"\n    body {b['x']},{b['y']} {b['w']}x{b['h']} sides={b['sides']}"
@@ -1600,7 +1882,7 @@ def detect(path):
     TRACE = True
     root_edges = {"l": (0.0, 0.0), "r": (float(sw - 1), 0.0),
                   "t": (0.0, 0.0), "bo": (float(sh - 1), 0.0)}
-    if text_page or sparse_page:
+    if text_page or sparse_page or dark_splash:
         emit_leaf(0, 0, sw - 1, sh - 1, ink, ctx, cells, root_edges)
     else:
         cut(data, 0, 0, sw - 1, sh - 1, root_edges, 0, ctx, cells)

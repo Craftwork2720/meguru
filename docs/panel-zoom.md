@@ -623,11 +623,32 @@ back to one whole page, and the text blocks of back-cover pages split fewer boxe
 page under `PANEL_SPARSE_INK_FRAC` (15%) with no long ink line is likewise a sparse
 cover or promo illustration, not a panel grid, and also skips the cut: the two
 16388-171390/171394 p001 covers and promo page 16737 p164 return one whole page where
-they split into 3–4 title or text boxes. The drawn-border and sheared passes also
+they split into 3–4 title or text boxes. On a pure-black background (`bg` below
+`PANEL_BG_MID_LO`) one unframed body covering `PANEL_DARK_SPLASH_COVER` (90%) of both
+dimensions marks a dark splash or title page and likewise emits one whole-page leaf
+instead of cutting its bright artwork, title and white scan margin apart (chapter
+212999 p178). The drawn-border and sheared passes also
 refuse a cut that would strand a narrow text-dominated child (`lineChildIsText` and
 `rectChildIsText`, same 35% area and 55% small-ink limits): inset narration boxes have
 border lines that look like separators, and chapter 170158 p166 stays 3 panels instead
-of cutting its two caption boxes into separate leaves.
+of cutting its two caption boxes into separate leaves. Straight column cuts use a
+stricter text veto (`straightChildIsText`, 85% small ink) so a speech bubble or margin
+sliver is not cut off a borderless panel; it is skipped when either child contains a
+framed body, and `emitLeaf` keeps a framed caption leaf (`childHasCaptionBody`) unless
+the box is a thin footer. Chapter 214374 p091/p011/p100 keep their speech bubbles with
+their borderless panels and p013 keeps its four framed caption boxes.
+
+**An occluded gutter is still a cut.** When no straight, sheared, thick or drawn-line
+cut fires, a 2–28-line band whose lines stay within `PANEL_OCCLUDED_GUTTER_INK` (10% of
+the span) while a thicker drawn border sits within `PANEL_OCCLUDED_LINE_NEAR` (4 cells)
+can split panels separated by a white gutter crossed by bubbles. At least
+`PANEL_OCCLUDED_COVER` (75%) of the perpendicular span must stay clear, no occlusion run
+may exceed `PANEL_OCCLUDED_GAP_FRAC` (15%), the clear part must reach both ends within
+`PANEL_OCCLUDED_ANCHOR_FRAC` (12%), the band's mean ink must stay below
+`PANEL_OCCLUDED_MEAN_INK` (3%) and both children above `PANEL_OCCLUDED_CHILD_INK` (6%);
+the pass recurses up to `PANEL_OCCLUDED_MAX_DEPTH` (3). Chapter 214374 p155 splits into
+its six panels, and nine corpus pages gain panels (p003, p060, p093, p111, p127,
+22936-214568 p156, 16388-171390 p085, 16900-175616 p076, 20510-198525 p080).
 
 **A drawn border is a separator when it is a sharp thin ink band across the region.**
 `lineBands` takes projection peaks at `PANEL_LINE_SUPPORT` (0.85 of the region span) whose
@@ -641,7 +662,15 @@ another panel's border, not a panel border; `PANEL_LINE_FRAME_SIDES`,
 `PANEL_LINE_FRAME_MARGIN`), needs both children above `PANEL_LINE_CHILD_INK` (6%) and
 the panel floors, needs at least one side to be paper (`PANEL_LINE_LIGHT`, 40%), and
 refuses a band that would strand a narrow strip at the page edge (`PANEL_LINE_EDGE_STRIP`,
-12%).
+12%). An anti-aliased one-cell peak may widen by one shoulder cell at `PANEL_LINE_SOFT`
+(0.78) if the combined band keeps `PANEL_LINE_SUPPORT` and sharpness (chapter 214374
+p100's shared panel border). Inside a low-sided body that runs past the trimmed region
+only a stroke with `PANEL_LINE_DARK_CONTRAST` (0.45 of the background) counts, so grey
+art strokes leave chapter 170342 p010's middle panel whole. A body that covers the
+region still lets a border split when a `PANEL_LINE_GUTTER_CLEAR` (85%) empty two-cell
+strip borders it and a second stroke at least `PANEL_LINE_GUTTER_PAIR` (0.70 of the
+span) lies just beyond, which is the pair of touching panel borders in chapter 214374
+p011.
 Parallel bands within `PANEL_HATCH_GAP` (18) are dropped when two or more repeat around
 one, and a page carrying `PANEL_HATCH_BANDS` (6) sharp full-span strokes at 0.80 support
 disables this whole pass; so does a typographic cover's mix of many partial thin strokes

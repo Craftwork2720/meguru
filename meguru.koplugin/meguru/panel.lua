@@ -35,6 +35,17 @@ local PANEL_BODY_FRAME_MIN = 1
 local PANEL_GUTTER_INK_RATIO = 0.005
 local PANEL_DARK_GUTTER_INK_RATIO = 0.05
 local PANEL_GUTTER_RATIO = 0.004
+-- A gutter crossed by bubbles stays a gutter while most of it stays empty.
+local PANEL_OCCLUDED_GUTTER_INK = 0.10
+local PANEL_OCCLUDED_MEAN_INK = 0.03
+local PANEL_OCCLUDED_GUTTER_MAX_THICK = 28
+local PANEL_OCCLUDED_LINE_SUPPORT = 0.60
+local PANEL_OCCLUDED_LINE_NEAR = 4
+local PANEL_OCCLUDED_COVER = 0.75
+local PANEL_OCCLUDED_GAP_FRAC = 0.15
+local PANEL_OCCLUDED_ANCHOR_FRAC = 0.12
+local PANEL_OCCLUDED_CHILD_INK = 0.06
+local PANEL_OCCLUDED_MAX_DEPTH = 3
 -- A dark gutter crossed by bright art merges the bodies of both panels.
 local PANEL_DARK_VETO_SIDES = 3
 
@@ -109,13 +120,21 @@ local PANEL_TEXT_BORDER_SMALL_FRAC = 0.60
 local PANEL_TEXT_LEAF_FRAC = 0.90
 -- A narrow child made mostly of tiny components is a caption, not a panel.
 local PANEL_TEXT_CHILD_FRAC = 0.55
+local PANEL_STRAIGHT_TEXT_FRAC = 0.85
 local PANEL_TEXT_CHILD_AREA_FRAC = 0.35
 -- A page this empty without a long ink line is an illustration or cover, not panels.
 local PANEL_SPARSE_INK_FRAC = 0.15
+local PANEL_DARK_SPLASH_COVER = 0.90
+local PANEL_DARK_SPLASH_SIDES = 2
 
 -- A drawn panel border is a thin ink band standing out of its neighbours.
 local PANEL_LINE_SUPPORT = 0.85
+local PANEL_LINE_SOFT = 0.78
 local PANEL_LINE_SHARP = 0.85
+-- A drawn panel border is dark ink, not a grey art stroke inside one panel.
+local PANEL_LINE_DARK_CONTRAST = 0.45
+local PANEL_LINE_GUTTER_CLEAR = 0.85
+local PANEL_LINE_GUTTER_PAIR = 0.70
 local PANEL_LINE_MAX_THICK = 6
 -- Only a thin stroke is a drawn border; thicker runs are lettering or bars.
 local PANEL_LINE_THIN_MAX = 2
@@ -1141,7 +1160,7 @@ local function findShearedSplit(map, left, top, right, bottom, ctx, edges)
     return best.axis, best.split
 end
 
-local function lineBands(projection, from, to, span, support)
+local function lineBands(projection, from, to, span, support, soften)
     local bands = {}
     local index = from + 1
     while index < to do
@@ -1159,7 +1178,24 @@ local function lineBands(projection, from, to, span, support)
                 local lo = a - 1 >= from and projection[a - 1] or 0
                 local hi = b + 1 <= to and projection[b + 1] or 0
                 local sharp = (projection[a] + projection[b]) / 2
-                if math.max(lo, hi) < sharp * PANEL_LINE_SHARP then
+                local add = math.max(lo, hi) < sharp * PANEL_LINE_SHARP
+                if soften and not add and thick == 1 then
+                    local soft = span * PANEL_LINE_SOFT
+                    if math.max(lo, hi) >= soft then
+                        if lo >= hi then
+                            a = a - 1
+                        else
+                            b = b + 1
+                        end
+                        thick = 2
+                        lo = a - 1 >= from and projection[a - 1] or 0
+                        hi = b + 1 <= to and projection[b + 1] or 0
+                        sharp = (projection[a] + projection[b]) / 2
+                        add = sharp >= span * support
+                            and math.max(lo, hi) < sharp * PANEL_LINE_SHARP
+                    end
+                end
+                if add then
                     bands[#bands + 1] = {
                         from = a, to = b, thick = thick,
                         support = sharp / span,
@@ -1252,6 +1288,91 @@ local function backgroundBandOk(map, axis, pos, span0, span1, thick)
         end
     end
     return best
+end
+
+local function bodyCoversRegion(ctx, left, top, right, bottom)
+    for _, b in ipairs(ctx.bodies) do
+        if b.x <= left and b.x + b.w - 1 >= right
+            and b.y <= top and b.y + b.h - 1 >= bottom then
+            return true
+        end
+    end
+    return false
+end
+
+-- Lines inside a low-sided body that runs past the region are artwork strokes.
+local function lineInOuterBody(ctx, left, top, right, bottom)
+    for _, b in ipairs(ctx.bodies) do
+        if b.frame_sides < PANEL_LINE_FRAME_SIDES
+            and b.x <= left and b.x + b.w - 1 >= right
+            and b.y <= top and b.y + b.h - 1 >= bottom
+            and (b.x < left or b.x + b.w - 1 > right
+                or b.y < top or b.y + b.h - 1 > bottom) then
+            return true
+        end
+    end
+    return false
+end
+
+local function lineBandDark(map, axis, a, b, lo, hi)
+    local luma = map.luma
+    local total, count = 0, 0
+    if axis == "rows" then
+        for y = a, b do
+            for x = lo, hi do
+                total = total + luma(y, x)
+                count = count + 1
+            end
+        end
+    else
+        for x = a, b do
+            for y = lo, hi do
+                total = total + luma(y, x)
+                count = count + 1
+            end
+        end
+    end
+    local mean = total / math.max(1, count)
+    return math.abs(mean - map.bg) >= map.bg * PANEL_LINE_DARK_CONTRAST
+end
+
+local function lineBesideGutter(projection, a, b, from, to, span)
+    local function clear(s0, s1)
+        if s0 < from or s1 > to then
+            return 0
+        end
+        local ink = 0
+        for i = s0, s1 do
+            ink = ink + projection[i]
+        end
+        return 1 - ink / (span * (s1 - s0 + 1))
+    end
+    local function peak(s0, s1)
+        local best = 0
+        for i = math.max(from, s0), math.min(to, s1) do
+            if projection[i] > best then
+                best = projection[i]
+            end
+        end
+        return best
+    end
+    local need = span * PANEL_LINE_GUTTER_PAIR
+    local left = clear(a - 2, a - 1) >= PANEL_LINE_GUTTER_CLEAR
+        and peak(a - 5, a - 3) >= need
+    local right = clear(b + 1, b + 2) >= PANEL_LINE_GUTTER_CLEAR
+        and peak(b + 3, b + 5) >= need
+    return left or right
+end
+
+local function lineThroughBodyOk(projection, a, b, left, top, right, bottom,
+    axis, covered)
+    if not covered then
+        return false
+    end
+    if axis == "rows" then
+        return lineBesideGutter(projection, a, b, top, bottom, right - left + 1)
+    end
+    return lineBesideGutter(projection, a, b, left, right, bottom - top + 1)
 end
 
 local function insideFrame(ctx, x0, x1, y0, y1, axis)
@@ -1499,11 +1620,59 @@ local function sumIn(projection, from, to)
     return total
 end
 
+local function childBody(ctx, x0, y0, x1, y1, caption)
+    local bodies = ctx.bodies
+    if not bodies then
+        return false
+    end
+    for i = 1, #bodies do
+        local b = bodies[i]
+        local ix0 = math.max(x0, b.x)
+        local iy0 = math.max(y0, b.y)
+        local ix1 = math.min(x1, b.x + b.w - 1)
+        local iy1 = math.min(y1, b.y + b.h - 1)
+        if ix1 >= ix0 and iy1 >= iy0
+            and b.frame_sides >= (caption and 3 or PANEL_LINE_FRAME_SIDES)
+            and (ix1 - ix0 + 1) * (iy1 - iy0 + 1) >= b.w * b.h * 0.6 then
+            if not caption then
+                return true
+            end
+            local long, short = b.w, b.h
+            if b.h > b.w then
+                long, short = b.h, b.w
+            end
+            if long < short * 2.5 then
+                return true
+            end
+        end
+    end
+    return false
+end
+
+local function childHasPanelBody(ctx, x0, y0, x1, y1)
+    return childBody(ctx, x0, y0, x1, y1, false)
+end
+
+local function childHasCaptionBody(ctx, x0, y0, x1, y1)
+    return childBody(ctx, x0, y0, x1, y1, true)
+end
+
 local function lineChildIsText(ctx, x0, y0, x1, y1, ink, region_area)
     local area = (x1 - x0 + 1) * (y1 - y0 + 1)
     if ink > 0 and area < region_area * PANEL_TEXT_CHILD_AREA_FRAC
         and leafSmallInk(ctx.small_mask, ctx.map_w, x0, y0, x1, y1)
-            >= ink * PANEL_TEXT_CHILD_FRAC then
+            >= ink * PANEL_TEXT_CHILD_FRAC
+        and not childHasPanelBody(ctx, x0, y0, x1, y1) then
+        return true
+    end
+    return false
+end
+
+local function straightChildIsText(ctx, x0, y0, x1, y1, ink, region_area)
+    local area = (x1 - x0 + 1) * (y1 - y0 + 1)
+    if ink > 0 and area < region_area * PANEL_TEXT_CHILD_AREA_FRAC
+        and leafSmallInk(ctx.small_mask, ctx.map_w, x0, y0, x1, y1)
+            >= ink * PANEL_STRAIGHT_TEXT_FRAC then
         return true
     end
     return false
@@ -1511,7 +1680,8 @@ end
 
 local function rectChildIsText(map, ctx, x0, y0, x1, y1, region_area)
     local area = (x1 - x0 + 1) * (y1 - y0 + 1)
-    if area >= region_area * PANEL_TEXT_CHILD_AREA_FRAC then
+    if area >= region_area * PANEL_TEXT_CHILD_AREA_FRAC
+        or childHasPanelBody(ctx, x0, y0, x1, y1) then
         return false
     end
     local data, width, mask = map.data, map.w, ctx.small_mask
@@ -1547,7 +1717,8 @@ local function emitLeaf(x0, y0, x1, y1, ink, ctx, out, edges)
     -- Keep page-sized leaves so a text page stays one accepted panel.
     if ink > 0 and w * h * 2 < ctx.map_area
         and leafSmallInk(ctx.small_mask, ctx.map_w, x0, y0, x1, y1)
-            >= ink * PANEL_TEXT_LEAF_FRAC then
+            >= ink * PANEL_TEXT_LEAF_FRAC
+        and not childHasCaptionBody(ctx, x0, y0, x1, y1) then
         return
     end
     table.insert(out, { x = x0, y = y0, w = w, h = h, edges = edges })
@@ -1583,6 +1754,145 @@ local function insideSideFrames(map, left, right, top, bottom, row_start, row_st
         return false
     end
     return hasLine(-1) and hasLine(1)
+end
+
+local function nearOccludedLine(a, b, lines)
+    for i = 1, #lines do
+        local line = lines[i]
+        local gap
+        if line.to < a then
+            gap = a - line.to - 1
+        elseif line.from > b then
+            gap = line.from - b - 1
+        else
+            gap = 0
+        end
+        if gap >= 0 and gap <= PANEL_OCCLUDED_LINE_NEAR and line.thick >= 2 then
+            return true
+        end
+    end
+    return false
+end
+
+local function occludedBandStats(map, axis, a, b, left, top, right, bottom)
+    local data, width = map.data, map.w
+    local rows = axis == "rows"
+    local along0 = rows and left or top
+    local along1 = rows and right or bottom
+    local length = along1 - along0 + 1
+    local clear, run, maxRun, first, last = 0, 0, 0, nil, nil
+    for along = along0, along1 do
+        local hit = false
+        if rows then
+            for across = a, b do
+                if data[across * width + along] == 1 then
+                    hit = true
+                    break
+                end
+            end
+        else
+            for across = a, b do
+                if data[along * width + across] == 1 then
+                    hit = true
+                    break
+                end
+            end
+        end
+        if hit then
+            run = run + 1
+            if run > maxRun then
+                maxRun = run
+            end
+        else
+            clear = clear + 1
+            run = 0
+            if not first then
+                first = along
+            end
+            last = along
+        end
+    end
+    if not first then
+        return nil
+    end
+    return clear / length, maxRun, first - along0, along1 - last
+end
+
+local function findOccludedBand(map, axis, projection, left, top, right, bottom, ctx)
+    local width = right - left + 1
+    local height = bottom - top + 1
+    local rows = axis == "rows"
+    local from, to, span = rows and top or left, rows and bottom or right,
+        rows and width or height
+    local lines = lineBands(projection, from, to, span, PANEL_OCCLUDED_LINE_SUPPORT)
+    local cap = span * PANEL_OCCLUDED_GUTTER_INK
+    local best_a, best_b, best_thick = nil, nil, 0
+    local start = nil
+    for i = from, to do
+        if projection[i] <= cap then
+            if not start then
+                start = i
+            end
+        else
+            if start then
+                local finish = i - 1
+                local thick = finish - start + 1
+                if start > from and finish < to
+                    and thick >= 2 and thick <= PANEL_OCCLUDED_GUTTER_MAX_THICK
+                    and thick > best_thick and nearOccludedLine(start, finish, lines) then
+                    local cover, maxRun, edge0, edge1 =
+                        occludedBandStats(map, axis, start, finish, left, top, right, bottom)
+                    local ok = cover and cover >= PANEL_OCCLUDED_COVER
+                        and maxRun <= span * PANEL_OCCLUDED_GAP_FRAC
+                        and edge0 <= span * PANEL_OCCLUDED_ANCHOR_FRAC
+                        and edge1 <= span * PANEL_OCCLUDED_ANCHOR_FRAC
+                        and sumIn(projection, start, finish)
+                            <= span * thick * PANEL_OCCLUDED_MEAN_INK
+                    if ok then
+                        if rows then
+                            ok = not insideFrame(ctx, left, right, start, finish, "rows")
+                                and not edgeStrip(map, "rows", start, finish,
+                                    left, top, right, bottom)
+                                and splittable(ctx, left, top, right, start - 1,
+                                    left, finish + 1, right, bottom)
+                                and math.min(
+                                    meanIn(projection, top, start - 1, width),
+                                    meanIn(projection, finish + 1, bottom, width))
+                                    >= PANEL_OCCLUDED_CHILD_INK
+                        else
+                            ok = not insideFrame(ctx, start, finish, top, bottom, "cols")
+                                and not edgeStrip(map, "cols", start, finish,
+                                    left, top, right, bottom)
+                                and splittable(ctx, left, top, start - 1, bottom,
+                                    finish + 1, top, right, bottom)
+                                and math.min(
+                                    meanIn(projection, left, start - 1, height),
+                                    meanIn(projection, finish + 1, right, height))
+                                    >= PANEL_OCCLUDED_CHILD_INK
+                        end
+                    end
+                    if ok then
+                        best_a, best_b, best_thick = start, finish, thick
+                    end
+                end
+            end
+            start = nil
+        end
+    end
+    return best_a, best_b, best_thick
+end
+
+local function findOccludedGutter(map, left, top, right, bottom, ctx)
+    local row_a, row_b, row_thick = findOccludedBand(map, "rows", ctx.rows,
+        left, top, right, bottom, ctx)
+    local col_a, col_b, col_thick = findOccludedBand(map, "cols", ctx.cols,
+        left, top, right, bottom, ctx)
+    if row_a and (not col_a or row_thick >= col_thick) then
+        return "rows", row_a, row_b
+    elseif col_a then
+        return "cols", col_a, col_b
+    end
+    return nil
 end
 
 local function cut(map, x0, y0, x1, y1, edges, depth, ctx, out)
@@ -1634,9 +1944,18 @@ local function cut(map, x0, y0, x1, y1, edges, depth, ctx, out)
             and blocked(ctx, col_start, col_stop, top, bottom, "cols", straight_sides)
         local row_ok = row_length > 0 and not row_hit
         local col_ok = col_length > 0 and not col_hit
+        local region_area = width * height
         if row_ok and insideSideFrames(map, left, right, top, bottom,
                 row_start, row_stop) then
             row_ok = false
+        end
+        if col_ok and not childHasPanelBody(ctx, left, top, col_start - 1, bottom)
+            and not childHasPanelBody(ctx, col_stop + 1, top, right, bottom)
+            and (straightChildIsText(ctx, left, top, col_start - 1, bottom,
+                    sumIn(ctx.cols, left, col_start - 1), region_area)
+                or straightChildIsText(ctx, col_stop + 1, top, right, bottom,
+                    sumIn(ctx.cols, col_stop + 1, right), region_area)) then
+            col_ok = false
         end
         if row_ok and (not col_ok or row_length >= col_length) then
             cut(map, left, top, right, row_start - 1,
@@ -1794,13 +2113,21 @@ local function cut(map, x0, y0, x1, y1, edges, depth, ctx, out)
                 return
             end
             local region_area = width * height
+            local outer_body = lineInOuterBody(ctx, left, top, right, bottom)
+            local covered_region = bodyCoversRegion(ctx, left, top, right, bottom)
             local line_row
             for _, band in ipairs(hatchKeep(lineBands(ctx.rows, top, bottom,
-                    width, PANEL_LINE_SUPPORT))) do
+                    width, PANEL_LINE_SUPPORT, true))) do
                 if band.thick <= PANEL_LINE_THIN_MAX
-                    and not blocked(ctx, left, right, band.from, band.to,
-                        "rows", PANEL_LINE_VETO_SIDES)
-                    and not insideFrame(ctx, left, right, band.from, band.to, "rows")
+                    and (not outer_body
+                        or lineBandDark(map, "rows", band.from, band.to,
+                            left, right))
+                    and (lineThroughBodyOk(ctx.rows, band.from, band.to,
+                            left, top, right, bottom, "rows", covered_region)
+                        or (not blocked(ctx, left, right, band.from, band.to,
+                                "rows", PANEL_LINE_VETO_SIDES)
+                            and not insideFrame(ctx, left, right, band.from,
+                                band.to, "rows")))
                     and not edgeStrip(map, "rows", band.from, band.to,
                         left, top, right, bottom)
                     and splittable(ctx, left, top, right, band.from - 1,
@@ -1822,11 +2149,17 @@ local function cut(map, x0, y0, x1, y1, edges, depth, ctx, out)
             end
             local line_col
             for _, band in ipairs(hatchKeep(lineBands(ctx.cols, left, right,
-                    height, PANEL_LINE_SUPPORT))) do
+                    height, PANEL_LINE_SUPPORT, true))) do
                 if band.thick <= PANEL_LINE_THIN_MAX
-                    and not blocked(ctx, band.from, band.to, top, bottom,
-                        "cols", PANEL_LINE_VETO_SIDES)
-                    and not insideFrame(ctx, band.from, band.to, top, bottom, "cols")
+                    and (not outer_body
+                        or lineBandDark(map, "cols", band.from, band.to,
+                            top, bottom))
+                    and (lineThroughBodyOk(ctx.cols, band.from, band.to,
+                            left, top, right, bottom, "cols", covered_region)
+                        or (not blocked(ctx, band.from, band.to, top, bottom,
+                                "cols", PANEL_LINE_VETO_SIDES)
+                            and not insideFrame(ctx, band.from, band.to, top,
+                                bottom, "cols")))
                     and not edgeStrip(map, "cols", band.from, band.to,
                         left, top, right, bottom)
                     and splittable(ctx, left, top, band.from - 1, bottom,
@@ -1863,6 +2196,27 @@ local function cut(map, x0, y0, x1, y1, edges, depth, ctx, out)
                     { l = { a = line_col.to + 1, b = 0 }, r = er, t = et, bo = ebo },
                     depth + 1, ctx, out)
                 return
+            end
+            if not ctx.thick_found and depth <= PANEL_OCCLUDED_MAX_DEPTH then
+                local axis, from, to = findOccludedGutter(map, left, top,
+                    right, bottom, ctx)
+                if axis == "rows" then
+                    cut(map, left, top, right, from - 1,
+                        { l = el, r = er, t = et, bo = { a = from - 1, b = 0 } },
+                        depth + 1, ctx, out)
+                    cut(map, left, to + 1, right, bottom,
+                        { l = el, r = er, t = { a = to + 1, b = 0 }, bo = ebo },
+                        depth + 1, ctx, out)
+                    return
+                elseif axis == "cols" then
+                    cut(map, left, top, from - 1, bottom,
+                        { l = el, r = { a = from - 1, b = 0 }, t = et, bo = ebo },
+                        depth + 1, ctx, out)
+                    cut(map, to + 1, top, right, bottom,
+                        { l = { a = to + 1, b = 0 }, r = er, t = et, bo = ebo },
+                        depth + 1, ctx, out)
+                    return
+                end
             end
         end
     end
@@ -1954,6 +2308,17 @@ local function segment(map)
         and map.ink < map.w * map.h * PANEL_SPARSE_INK_FRAC
         and not hasLongInkLine(map)
     local dark_bg = (map.bg or 255) < PANEL_DARK_BG_LUMA
+    local dark_splash = false
+    if (map.bg or 255) < PANEL_BG_MID_LO then
+        for _, b in ipairs(bodies) do
+            if b.frame_sides < PANEL_DARK_SPLASH_SIDES
+                and b.w >= map.w * PANEL_DARK_SPLASH_COVER
+                and b.h >= map.h * PANEL_DARK_SPLASH_COVER then
+                dark_splash = true
+                break
+            end
+        end
+    end
     local ctx = {
         rows = ffi.new("int32_t[?]", map.h),
         cols = ffi.new("int32_t[?]", map.w),
@@ -1975,7 +2340,7 @@ local function segment(map)
 
     local cells = {}
     ctx.disable_lines = pageHasHatching(map)
-    if text_page or sparse_page then
+    if text_page or sparse_page or dark_splash then
         emitLeaf(0, 0, map.w - 1, map.h - 1, map.ink, ctx, cells,
             { l = { a = 0, b = 0 }, r = { a = map.w - 1, b = 0 },
               t = { a = 0, b = 0 }, bo = { a = map.h - 1, b = 0 } })
