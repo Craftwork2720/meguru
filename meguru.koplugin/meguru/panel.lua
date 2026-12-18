@@ -461,7 +461,7 @@ local function blocked(ctx, x0, x1, y0, y1, axis, min_sides, region)
     end
     for i = 1, #bodies do
         local b = bodies[i]
-        local covers = region
+        local covers = region and b.frame_sides < PANEL_LINE_FRAME_SIDES
             and b.x <= region.left and b.x + b.w - 1 >= region.right
             and b.y <= region.top and b.y + b.h - 1 >= region.bottom
         if not covers and (not min_sides or b.frame_sides >= min_sides) then
@@ -2094,6 +2094,7 @@ local function cut(map, x0, y0, x1, y1, edges, depth, ctx, out)
                 end
             end
             if thick_row or thick_col then
+                local prev_thick_found = ctx.thick_found
                 ctx.thick_found = true
                 if thick_row and (not thick_col or thick_row.support >= thick_col.support) then
                     cut(map, left, top, right, thick_row.from - 1,
@@ -2102,6 +2103,7 @@ local function cut(map, x0, y0, x1, y1, edges, depth, ctx, out)
                     cut(map, left, thick_row.to + 1, right, bottom,
                         { l = el, r = er, t = { a = thick_row.to + 1, b = 0 }, bo = ebo },
                         depth + 1, ctx, out)
+                    ctx.thick_found = prev_thick_found
                     return
                 end
                 cut(map, left, top, thick_col.from - 1, bottom,
@@ -2110,6 +2112,7 @@ local function cut(map, x0, y0, x1, y1, edges, depth, ctx, out)
                 cut(map, thick_col.to + 1, top, right, bottom,
                     { l = { a = thick_col.to + 1, b = 0 }, r = er, t = et, bo = ebo },
                     depth + 1, ctx, out)
+                ctx.thick_found = prev_thick_found
                 return
             end
             local region_area = width * height

@@ -699,12 +699,16 @@ one neighbour below `PANEL_THICK_LINE_SHARP` (0.80) of the bar's peak so a black
 of artwork is not one; both neighbours must also hold ink, so a bar beside an empty
 gutter is left to the thin-line pass. Dense art beside a black column drops only to
 95%/83% of the peak and is refused (chapter 171468 p021's top panel), while separator
-bars drop to 56–75% on one side. A body whose box covers the whole cut region is the
-grid of borders itself rather than one panel, so the thick-bar pass lets its bars split
-instead of vetoing on it: chapter 212999 p035/p037, with 15–16-cell black separator bars
-and a near-black scan strip at right, give 5 panels each instead of one. Once a thick
-bar has cut a node, its descendants keep only the thick-bar pass: straight gutters (a
-white column inside an illustration), shear and thin lines are not tried there. On
+bars drop to 56–75% on one side. A low-sided body (fewer than
+`PANEL_LINE_FRAME_SIDES`, 3) whose box covers the whole cut region is the grid of
+borders itself rather than one panel, so the thick-bar pass lets its bars split instead
+of vetoing on it: chapter 212999 p035/p037, with 15–16-cell black separator bars and a
+near-black scan strip at right, give 5 panels each instead of one. A framed body
+covering the region still vetoes thick bars, so chapter 170342 p118's top panel is not
+split by a dense halftone column and its lower panels split on the drawn gutter. Once a
+thick bar has cut a node, its descendants keep only the thick-bar pass: straight gutters
+(a white column inside an illustration), shear and thin lines are not tried there; the
+flag is restored when that subtree returns, so sibling regions keep their cuts. On
 chapter 170156 p134 this gives 4 panels (top, middle, bottom-left, bottom-right, the last
 ending at its black right margin), chapter 171468 p048/p081 1→3, and the edge bar is
 trimmed off p049/p082.

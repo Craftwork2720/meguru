@@ -367,7 +367,8 @@ def blocked(ctx, x0, x1, y0, y1, axis, min_sides=None, region=None):
     for body in ctx.bodies:
         if region is not None:
             rl, rt, rr, rb = region
-            if (body["x"] <= rl and body["x"] + body["w"] - 1 >= rr
+            if (body["sides"] < PANEL_LINE_FRAME_SIDES
+                    and body["x"] <= rl and body["x"] + body["w"] - 1 >= rr
                     and body["y"] <= rt and body["y"] + body["h"] - 1 >= rb):
                 continue
         if min_sides is not None and body["sides"] < min_sides:
@@ -1661,6 +1662,7 @@ def cut(data, x0, y0, x1, y1, edges, depth, ctx, out):
                 if thick_col is None or band["support"] > thick_col["support"]:
                     thick_col = band
             if thick_row or thick_col:
+                prev_thick_found = ctx.thick_found
                 ctx.thick_found = True
                 if thick_row and (not thick_col or thick_row["support"] >= thick_col["support"]):
                     ctx.lines += 1
@@ -1671,6 +1673,7 @@ def cut(data, x0, y0, x1, y1, edges, depth, ctx, out):
                     cut(data, left, thick_row["to"] + 1, right, bottom,
                         {"l": el, "r": er, "t": (thick_row["to"] + 1, 0.0), "bo": ebo},
                         depth + 1, ctx, out)
+                    ctx.thick_found = prev_thick_found
                     return
                 ctx.lines += 1
                 _t(depth, f"  thick cols {thick_col['from']}..{thick_col['to']}")
@@ -1680,6 +1683,7 @@ def cut(data, x0, y0, x1, y1, edges, depth, ctx, out):
                 cut(data, thick_col["to"] + 1, top, right, bottom,
                     {"l": (thick_col["to"] + 1, 0.0), "r": er, "t": et, "bo": ebo},
                     depth + 1, ctx, out)
+                ctx.thick_found = prev_thick_found
                 return
 
             outer_body = line_in_outer_body(ctx, left, top, right, bottom)
