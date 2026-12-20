@@ -5,9 +5,9 @@ walking the real feeds: **2776 Kavita series / 21217 feed entries** and the full
 Suwayomi library (2026-09-10), and Komga (2026-09-12, cross-checked against its
 source). **Kavita was re-walked on 2026-09-12 — all 3473 series of a larger
 library** — and the sections that changed carry that date. Maki was read from its
-source on 2026-12-20, not walked on a live instance. This is the evidence
-the drivers are written against — where it disagrees with an assumption, the
-observation wins.
+source on 2026-12-20 and confirmed on a live instance from a Kindle on 2026-12-21.
+This is the evidence the drivers are written against — where it disagrees with an
+assumption, the observation wins.
 
 Credentials are never written here. Kavita's API key is shown as `<KEY>`; it is
 a path segment (`/api/opds/<KEY>/...`) and appears inside every stream URL.
@@ -592,8 +592,8 @@ no secret in the URL to protect.
 ## Maki
 
 Read from Maki's source (`OrbitMPGH/Maki`: `OpdsController`, `OpdsCatalogService`,
-`OpdsXml`, `OpdsProgressPolicy`, `KomgaController`) on 2026-12-20 — not walked on a
-live instance.
+`OpdsXml`, `OpdsProgressPolicy`, `KomgaController`) on 2026-12-20 and confirmed on a
+live instance from a Kindle on 2026-12-21.
 
 Navigation: `root → /series → /series/{id}`, plus `/on-deck` and `/recent` shelves and
 `/search?q=…`. Every URL starts with `/api/v1/opds/{token}` (behind any reverse proxy
