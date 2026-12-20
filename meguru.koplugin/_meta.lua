@@ -5,7 +5,7 @@ return {
 	id = "meguru",
 	fullname = _("Meguru"),
 	author = "Craftwork2720",
-	description = _([[Turns OPDS-PSE page streams (Kavita, Suwayomi) into
+	description = _([[Turns OPDS-PSE page streams (Kavita, Suwayomi, Komga, Maki) into
 ordinary KOReader books: a small marker file stands in for the book, so it lands
 in History and keeps normal reading progress, while pages are fetched one at a
 time over HTTP — no CBZ/ZIP is ever downloaded.

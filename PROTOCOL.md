@@ -1,10 +1,11 @@
 # What the servers actually emit
 
-Observed wire format of the three v1 servers, captured against live instances by
+Observed wire format of the v1 servers, captured against live instances by
 walking the real feeds: **2776 Kavita series / 21217 feed entries** and the full
 Suwayomi library (2026-09-10), and Komga (2026-09-12, cross-checked against its
 source). **Kavita was re-walked on 2026-09-12 — all 3473 series of a larger
-library** — and the sections that changed carry that date. This is the evidence
+library** — and the sections that changed carry that date. Maki was read from its
+source on 2026-12-20, not walked on a live instance. This is the evidence
 the drivers are written against — where it disagrees with an assumption, the
 observation wins.
 
@@ -587,6 +588,80 @@ and the prefix guard refuses when the root's host has moved. But it is worth
 knowing that on Komga the "credential" being redacted is an API version, and
 that the mechanism is doing nothing protective there — Basic auth means there is
 no secret in the URL to protect.
+
+## Maki
+
+Read from Maki's source (`OrbitMPGH/Maki`: `OpdsController`, `OpdsCatalogService`,
+`OpdsXml`, `OpdsProgressPolicy`, `KomgaController`) on 2026-12-20 — not walked on a
+live instance.
+
+Navigation: `root → /series → /series/{id}`, plus `/on-deck` and `/recent` shelves and
+`/search?q=…`. Every URL starts with `/api/v1/opds/{token}` (behind any reverse proxy
+path prefix); the per-user OPDS token is a **path segment right after `/opds/`**, like
+Kavita's key, and is the only credential the feed wants.
+
+| Feed | Paginates | Notes |
+|---|---|---|
+| `/` | no | navigation: `series`, `on-deck`, `recent`; no `<author>` |
+| `/series` | **yes**, 50/page, `rel=next` = `?page=1` (0-based) | series list; entries link `rel=subsection` to `/series/{id}` and carry the cover |
+| `/series/{id}` | **yes**, 50/page | that series' chapters; feed `<title>` = series title; feed-level image links `/cover/{id}` |
+| `/on-deck`, `/recent` | no | chapters across series, titled `"<Series> - <label>"`; no series id anywhere |
+| `/search` | **yes** | series list (same shape as `/series`) |
+
+### Feeds sign their id, not an author
+
+No feed has a feed-level `<author>`. Every feed's `<id>` is a `urn:maki:…` URN
+(`urn:maki:opds:root`, `urn:maki:opds:series`, `urn:maki:opds:on-deck`,
+`urn:maki:series:{seriesId}`), which is what `Base.kindFromId` and `Base.kindFromFeed`
+match. The root's `<title>` is always `Maki`; the other titles are localized.
+
+### A chapter entry carries a stream, and counts pages from one
+
+```
+entry.id   urn:maki:chapter:102
+title      Ch. 2                              (a shelf prefixes "<Series> - ")
+link       rel=acquisition / open-access  /chapter/102/file
+link       rel=image / image/thumbnail    /chapter/102/thumbnail?v=…
+link       rel=http://vaemendis.net/opds-pse/stream
+           href {base}/chapter/102/page/{pageNumber}
+           pse:count=18  pse:lastRead=5  pse:lastReadDate=…
+```
+
+The page number is **zero-based** (`page < 0 or page >= slice.PageCount` is a 404), as
+PSE requires. `pse:lastRead` is **one-based pages already read** and, as on Komga, the
+attribute is absent until the chapter has a progress row. `pse:count` is the chapter's
+slice length, not the backing archive's.
+
+The series id is **not on the entry** — the same gap as Komga. It lives in the feed URL
+(`/series/{id}`), so `Maki.discover` reads it from `ctx.url`; a shelf entry has no
+series id to read. Entries are ordered by chapter number, then volume, then id, so feed
+order is reading order (`orderFromTitles` unset, no unread filter).
+
+### Title shapes
+
+`ChapterLabel` is `"Ch.10.5"`, `"Vol.3 Ch.12"`, `"Vol.3"` or a one-shot's own title.
+A custom `chaptertitleformat` replaces the label on the OPDS series feed; the
+Komga-compatible API's `name` is always the raw label, so the two surfaces can disagree
+when a custom format is configured.
+
+### Progress is the page fetch
+
+There is no progress endpoint in the OPDS surface: fetching a page **is** the progress
+signal (`opds.trackprogress`, on by default), saved through the same reader service as
+Maki's own app. Maki ignores a last-page fetch that has no earlier progress row, so a
+reader prefetching the last page to size its bar cannot finish a chapter; a one-page
+chapter's first fetch stores `Completed = false`. Meguru reports nothing back to Maki
+(no `progressRequest`), like Suwayomi.
+
+### The optional Komga-compatible API
+
+When the user turns on both OPDS and the Komga-compatible API, `/komga/api/v1/…` sits
+beside the OPDS prefix and speaks Komga's `BookDto` shapes. It authenticates with the
+same OPDS token as the **HTTP Basic password** (the username is ignored), or an
+`X-API-Key` header. `GET /komga/api/v1/books/{chapterId}` answers `seriesId`,
+`seriesTitle` and `name`, which is how `Maki.resolveSeries` gives a book opened from
+`/on-deck` or `/recent` its series. With the API off that request answers 401 and the
+book opens flat — the same outcome as a failed `resolveSeries` on Komga.
 
 ## Reading-progress glyphs (Kavita and Suwayomi)
 

@@ -894,7 +894,7 @@ Each step must pass before the next:
     | i | the same from History, a Collection, FileSearcher, and the **reader's own** History | the same, each time — the reader's copy is the one that proves the host is taken from the dialog's owner rather than captured at registration |
     | j | long-press a folder, and a non-`.meguru` file | **no row at all** |
     | k | an empty file renamed `x.meguru` | the "could not read the book file" message, no row missing and no exception |
-    | l | each of Kavita, Komga and Suwayomi | the series feed, in the book's own language for Suwayomi, and Komga behind a path-prefixed catalog root |
+    | l | each of Kavita, Komga, Suwayomi and Maki | the series feed, in the book's own language for Suwayomi, and Komga and Maki behind a path-prefixed catalog root |
     | m | open the browser from `a`, tap a book, tap **Choose folder** | the finding in `known-issues.md`: stock's own button reaches for `folder_shortcuts` on a reader and does nothing. Record what it actually does |
     | n | regression: from a reader-opened browser, open a book with ▶ and close it | no flash of the catalog underneath — item 13 still holds |
 
@@ -935,3 +935,16 @@ Each step must pass before the next:
     | h | close the book opened this way | the shelf comes back, with no record window left on top |
     | i | `opds.koplugin` disabled | no row at all, and one `Meguru: no OPDS feed parser …` at startup |
     | j | regression: items 13, 22 and 29 | unchanged — the browser's own row, the row above a feed, and Show in OPDS |
+
+32. **Maki through OPDS.** A live Maki with its OPDS catalogue on, the token-bearing feed
+    URL as the catalog.
+
+    | # | do | expected |
+    |---|---|---|
+    | a | browse root → Series → a series | a `▶ Meguru this series` row at the top; `-d` shows `looks like maki`; opening a chapter logs `identified … kind maki`, not `not catalogued` |
+    | b | read the marker on disk | `server_kind = "maki"`, `series_remote_id` the series id, `item_key` the chapter id, `series_name` the series title; the token in `template`, `cover_url` and `series_cover_url` is `<redacted>` |
+    | c | read a page, then open Maki's own UI | its reader is on that page — the page fetch is the progress signal; `-d` shows no `reported page` line |
+    | d | ⋮ → Meguru → Open next/previous in series, across a 50-chapter feed page | the neighbouring chapter opens silently both ways, in the same series folder |
+    | e | remove `server_kind` from a marker and open it | the same walk runs: the stream template's `/opds/…/chapter/…/page/` names Maki |
+    | f | browse On deck or Recent and open a chapter | with Maki's Komga-compatible API off: a flat marker with `server_kind = "maki"` and one `no JSON answer … (401)`; with it on: the marker lands in the series folder and matches the one opened from Series |
+    | g | Covers for folders → Maki | a series folder gets `.cover.jpg` from Maki's `/cover/{id}` |

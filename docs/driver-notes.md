@@ -165,6 +165,8 @@ offline fallback, so a caller only reaches here with a network to reach it on.
 ```
 authorSignatures                      -> lowercased needles matched against the
                                          feed-level <author>
+idSignatures                          -> lowercased needles matched against the
+                                         feed-level <id> (Maki)            [optional]
 discover(entry, stream, ctx)          -> series_remote_id, discovered_from
 catalogURL(base_url, remote_id, ctx)  -> the canonical, paginated feed URL
 parseCatalogPage(feed, base_url, ctx) -> normalised items
@@ -186,11 +188,13 @@ which is what Kavita and Suwayomi want, since both publish the series image at
 feed level. It is asked by `Base.coverFromFeed`, whose fourth argument is the
 driver.
 
-**The three servers also disagree on what that artwork *is*.** Suwayomi's
+**The four servers also disagree on what that artwork *is*.** Suwayomi's
 feed-level image on the chapter list arrives as WebP 400x600, Kavita's feed-level
-image on the series feed as WebP 639x908, and Komga's — fetched from REST by
-`Komga.seriesCover`, because OPDS has none — as JPEG 211x300. The file's name is
-not its format, and the three disagree about that too: Kavita's *volume* cover is
+image on the series feed as WebP 639x908, Komga's — fetched from REST by
+`Komga.seriesCover`, because OPDS has none — as JPEG 211x300, and Maki's feed-level
+image as JPEG from `/cover/{seriesId}` under the OPDS token (`Maki.seriesCover`
+rebuilds that URL when the book was resolved from a shelf). The file's name is
+not its format, and the servers disagree about that too: Kavita's *volume* cover is
 a JPEG while its *series* cover is not.
 
 `catalogURL` is a pure function of the server and the series id and is **never**
@@ -199,26 +203,31 @@ Recently Added feeds are truncated and must never be the source of a sync. Kavit
 stream URL carries its own `seriesId` beside `chapterId`, which is where
 `Kavita.discover` recovers it.
 
-**Komga is the one server that puts the series id nowhere on the entry**, and the
-consequence is the one thing `ctx` carries besides the language: `ctx.url`, the feed
-the entry was read out of. `Komga.discover` peels `/series/{id}` off it, which is why
-every site that calls `discover` — `registerBook`, `feedSeries`, `currentResumeTarget`
-— has to put a feed URL in the context it hands over. It is not a convenience: without
-it a Komga entry is unidentifiable, and refusing is the right answer, because guessing
-a series from a title syncs a library against a feed that describes something else.
-That refusal is also why a Komga **aggregate** cannot be resolved *from the feed* —
-`books/latest`, `ondeck` and `keep-reading` list books across every series and carry
-no series id at all. It is no longer the end of the story: `resolveSeries` asks the
-server about the one book being opened, which is one request for one open and not one
-per entry, and that is the whole reason it is a second hook rather than a request
-inside `discover`. Browsing `/series` → volume is untouched and pays nothing extra.
-Without the hook a book still opens — it simply has no series, and so no folder and
-no neighbours, which is what an aggregate gave before this existed.
+**Komga and Maki are the servers that put the series id nowhere on the entry**, and
+the consequence is the one thing `ctx` carries besides the language: `ctx.url`, the
+feed the entry was read out of. `Komga.discover` and `Maki.discover` peel
+`/series/{id}` off it, which is why every site that calls `discover` —
+`registerBook`, `feedSeries`, `currentResumeTarget` — has to put a feed URL in the
+context it hands over. It is not a convenience: without it the entry is
+unidentifiable, and refusing is the right answer, because guessing a series from a
+title syncs a library against a feed that describes something else. Both servers use
+the same `/series/{id}` path, so a provided stream template is what tells them apart:
+their `discover` functions claim only their own stream shape, and Maki's driver
+recognises a Komga entry as not its own even when the feed URL matches. That refusal
+is also why a Komga **aggregate** or a Maki **shelf** (`on-deck`, `recent`) cannot be
+resolved *from the feed* — both list books across every series and carry no series id
+at all. It is no longer the end of the story: `resolveSeries` asks the server about
+the one book being opened, which is one request for one open and not one per entry,
+and that is the whole reason it is a second hook rather than a request inside
+`discover`. Browsing `/series` → volume is untouched and pays nothing extra. Without
+the hook a book still opens — it simply has no series, and so no folder and no
+neighbours, which is what an aggregate gave before this existed.
 
-**Komga's own feed order is its reading order**: `OpdsController.kt`'s `getOneSeries`
-emits a series' books sorted by `metadata.numberSort` ascending, so `Komga.orderFromTitles`
-is deliberately unset and `Feed.ordered` gives feed order. Komga also publishes no
-"unread" feed, so `unreadFilter` is unset too — its OPDS read flag is a per-book
+**Komga's and Maki's own feed order is their reading order**: `OpdsController.kt`'s
+`getOneSeries` emits a series' books sorted by `metadata.numberSort` ascending, and
+Maki sorts chapters by number, then volume, then id; so `orderFromTitles` is
+deliberately unset on both and `Feed.ordered` gives feed order. Neither publishes an
+"unread" feed, so `unreadFilter` is unset too — the OPDS read flag is a per-book
 `pse:lastRead`, not a filter.
 
 `discovered_from` records where an identity came from: a series feed, the entry's own
@@ -227,11 +236,14 @@ and an entry reached from one may carry no recoverable series id at all — the 
 `resolveSeries` exists for. **Never silently sync the wrong series.**
 
 Driver selection is by a **kind**, and a kind arrives one of four ways: the session's
-author sniff, the book's own `server_kind` field, `Base.kindFor` — which asks each
-driver's `discover` whether the entry is its own and takes the answer only when
-exactly one driver claims it — and `Base.kindFromTemplate`, which exists for a
-*marker* rather than for a browse: a file written before the descriptor carried
-`server_kind` has no feed to sniff, so the stream URL it does carry is asked instead.
+feed sniff (`<author>`, or a `urn:maki:` `<id>` for Maki, which signs no author),
+the book's own `server_kind` field, `Base.kindFor` — which asks each driver's
+`discover` whether the entry is its own and takes the answer only when exactly one
+driver claims it — and `Base.kindFromTemplate`, which exists for a *marker* rather
+than for a browse: a file written before the descriptor carried `server_kind` has no
+feed to sniff, so the stream URL it does carry is asked instead. Komga and Maki share
+`/series/{id}`, so `kindFor` depends on their `discover` functions claiming by stream
+shape rather than by path alone.
 
 The inference is deliberately conservative — two claimants return nil — because a
 wrong kind is worse than none: every feed URL built for that server then describes a
@@ -276,10 +288,14 @@ they are.
 `resolveSeries` is handed a `fetch_json` deliberately unlike `resolveStream`'s `fetch`: it
 asks for `application/json` and decodes the body here so no driver needs a decoder, and it
 waits on `"resume"` (4s/8s) rather than `"feed"`, because it is asked while the resume dialog
-is still waiting. The call is `pcall`-wrapped, which `resolveStream`'s is not, because
-`registerBook` runs it inside a UI callback and a throw there would cost the reader the open
-itself. There is deliberately no cache: the request is made per open, and the marker cannot
-be one, since its own path is a function of the answer being looked up.
+is still waiting. An optional second argument overrides the catalogue's credentials for one
+request: Maki's OPDS token is path-borne and its optional Komga-compatible API takes that
+token as the HTTP Basic password, so `Maki.resolveSeries` asks for `seriesId` there; with
+that API off it answers 401 and the book opens flat. The call is `pcall`-wrapped, which
+`resolveStream`'s is not, because `registerBook` runs it inside a UI callback and a throw
+there would cost the reader the open itself. There is deliberately no cache: the request is
+made per open, and the marker cannot be one, since its own path is a function of the answer
+being looked up.
 
 **`progressRequest(desc, page)` is handed the marker's own descriptor**, because that is where
 a book keeps the two things a write needs — its stream `template` and its `count` — and neither
@@ -287,7 +303,8 @@ is an argument a caller should have to invent. The verb is not a field: a driver
 URL and a body, and the engine knows the method. Nil is the ordinary answer and there is
 deliberately **no default**, unlike `resolveStream`: "no hook" and "a hook that answered nil"
 both mean no report, but they are different facts, and a default would erase the difference
-between a driver that opted out and one that failed.
+between a driver that opted out and one that failed. Maki has no hook, like Suwayomi: fetching
+a page is what Maki itself records progress from, so the read half already reports back.
 
 **`ctx` carries `lang`, the translation the reader was browsing in, and only Suwayomi selects
 on it.** It is remembered per server because it can only be learned while browsing:

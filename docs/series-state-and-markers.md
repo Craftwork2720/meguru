@@ -53,6 +53,7 @@ a URL would mean a key rotation renamed every book.
 | Kavita | the `chapterId` query parameter of the stream URL |
 | Suwayomi | the chapter's `<id>` URN (`urn:suwayomi:chapter:16851`) |
 | Komga | the `bookId` path segment of the stream URL (`…/books/{bookId}/pages/{pageNumber}`) |
+| Maki | the `chapterId` path segment of the stream URL (`…/chapter/{chapterId}/page/{pageNumber}`) |
 
 Suwayomi's chapter *number* is not an identity: the same chapter shows three
 different numbers across title, path and feed, because the path segment is a list
@@ -170,7 +171,7 @@ One list (`CREDENTIAL_FIELDS`) is read by both halves of the pair, so a URL fiel
 cannot be redacted on the way out and forgotten on the way in. The catalog title is
 the identity a server is stored under rather than its URL, because Kavita's URL
 changes when its API key rotates and every rotation would otherwise fork a second
-server row.
+server row — and Maki's does the same when its per-user OPDS token is rotated.
 
 The three fields that identify the series — `series_name`, `server_kind`, `lang` —
 are what let a book opened from History, with no browser and no network, say which
@@ -180,6 +181,8 @@ marker lacks it has no neighbour — and the failure is silent, because the book
 itself opens and reads perfectly. `Base.kindFromTemplate` is the rescue for markers
 written before the field existed, reading the kind off the stream URL with the same
 `streamSignatures` evidence `discover` uses, and refusing when two drivers claim it.
+Komga and Maki share the `/series/{id}` path, so their stream signatures are what
+separate a marker written without `server_kind` between them.
 
 `item_id` is **gone**. It was the catalog's rowid, carried so an open could notice
 the database had been rebuilt underneath the marker; there is no database to be

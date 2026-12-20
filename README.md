@@ -16,7 +16,7 @@
 
 Meguru is a manga reader for KOReader. It's faster than the stock mupdf reader on large files and built for manga: auto-crop, manga mode, two-page view, night mode and panel zoom.
 
-It opens `.cbz` files on your device, and can also stream manga straight from your server (Kavita, Suwayomi, Komga) through OPDS, with no downloading. Streams open in the same reader, so everything works the same.
+It opens `.cbz` files on your device, and can also stream manga straight from your server (Kavita, Suwayomi, Komga, Maki) through OPDS, with no downloading. Streams open in the same reader, so everything works the same.
 
 **Contents:** [Installation](#installation) · [The reader](#the-reader) · [OPDS streaming](#opds-streaming)
 
@@ -81,7 +81,7 @@ This also works for local `.cbz` folders, in natural order (`2.cbz` before `10.c
 
 An optional extra: read straight from your server in the same reader, with all the features above.
 
-Requires the built-in OPDS plugin (enabled by default), pointed at a Kavita, Suwayomi or Komga server.
+Requires the built-in OPDS plugin (enabled by default), pointed at a Kavita, Suwayomi, Komga or Maki server.
 
 Unlike KOReader's built-in page streamer, a Meguru stream is a real book: it appears in History, keeps your progress and can sync with the server. The `.meguru` file is only a pointer, so it takes up almost no space.
 

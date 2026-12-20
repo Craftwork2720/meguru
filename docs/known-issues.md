@@ -257,6 +257,15 @@ Part of the design record; [CLAUDE.md](../CLAUDE.md) is the map.
   a canonical `catalogURL`, so it has no feed to walk for a neighbour. Until it
   exists an unrecognised server is handled by the absence of a driver rather than
   by one that returns nothing useful.
+- **Maki was read from its source, not observed on a live instance.** PROTOCOL.md's
+  Maki section comes from `OrbitMPGH/Maki`'s OPDS and Komga-compatible controllers;
+  what would settle it is a device pass (development.md item 32): the series feed,
+  next/previous across a paginated feed, and a shelf entry with the Komga-compatible
+  API both on and off. A wrong answer costs the same as any mis-read wire format: the
+  entry never becomes an item, so no neighbour and a flat marker, while the book
+  itself opens and reads. Two shapes are knowingly left imperfect: a shelf book with
+  that API off stays flat, and a custom `chaptertitleformat` can make the OPDS title
+  and the Komga-compatible API's `name` disagree.
 
 - **The bottom menu in a Meguru book belongs to zen-os, and this plugin does not
   contest it.** Taking the gesture back was tried (`4a0f395`) and deliberately reverted:

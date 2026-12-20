@@ -1,6 +1,6 @@
 # meguru
 
-KOReader plugin that turns OPDS-PSE page streams (Kavita, Suwayomi, Komga) into
+KOReader plugin that turns OPDS-PSE page streams (Kavita, Suwayomi, Komga, Maki) into
 ordinary KOReader books. A book is a small on-disk marker file; pages come off
 the network as they are read. Successor to `meguru.koplugin`, which is the
 behaviour reference and fallback.
@@ -23,7 +23,7 @@ behaviour reference and fallback.
 meguru.koplugin/            plugin source, installed as one folder
 meguru.koplugin/main.lua    plugin class: provider registration, menu dispatch, reader install
 meguru.koplugin/meguru/     core modules (paths, fs, settings, net, feed, marker, pse, panel, ...)
-meguru.koplugin/meguru/driver/  per-server drivers: base, suwayomi, kavita, komga
+meguru.koplugin/meguru/driver/  per-server drivers: base, suwayomi, kavita, komga, maki
 meguru.koplugin/meguru/doc/     Document subclass, image decoding, per-book defaults
 meguru.koplugin/meguru/ui/      open, reader, panelzoom, info, menu, catalog
 meguru.koplugin/assets/     optional artwork and tab icons

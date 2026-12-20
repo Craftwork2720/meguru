@@ -279,13 +279,19 @@ end
 -- A JSON answer, decoded here so no driver needs a decoder.
 -- "resume" (4s/8s), not makeFetch's "feed": the reader awaits this dialog.
 local function makeJsonFetch(conn)
-    return function(url_str)
+    return function(url_str, opts)
         if type(url_str) ~= "string" or url_str == "" then
             return nil
         end
+        -- Optional credentials: Maki's path token is a Basic password here.
+        local username, password = conn.username, conn.password
+        if type(opts) == "table" then
+            username = opts.username or username
+            password = opts.password or password
+        end
         local code, _, body = Net.get(url_str, {
-            username = conn.username,
-            password = conn.password,
+            username = username,
+            password = password,
             accept   = "application/json",
             timeout  = "resume",
         })

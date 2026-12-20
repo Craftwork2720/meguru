@@ -27,6 +27,13 @@ Part of the design record; [CLAUDE.md](../CLAUDE.md) is the map.
   replaces only what it can name and names it back the same way, and the prefix
   guard refuses when the catalogue root has moved. Teaching it to skip a segment
   that *looks* like a version would be the guess `credential.lua` argues against.
+- **Maki's OPDS token is a real secret in that same `/opds/` position.** Its feed
+  URLs read `/api/v1/opds/{token}/…`, so the same positional rule redacts the token
+  in the stream template and both cover URLs and restores it from the catalogue
+  root; a rotated token changes only the root, like Kavita's key. The token also
+  becomes an HTTP Basic password for the optional Komga-compatible API in
+  `Maki.resolveSeries`; it stays in memory, in a request header, and is never
+  printed by a log line.
 - **A marker written before that pair existed still carries the key, forever.** Markers
   are not scrubbed in place: rewriting a book file the reader did not ask to have
   rewritten is worse than a stale copy in a folder they control. So "markers hold no

@@ -18,6 +18,7 @@ local DEFAULTS = {
     folder_cover_suwayomi = true,
     folder_cover_kavita   = true,
     folder_cover_komga    = true,
+    folder_cover_maki     = true,
 
     -- One key per server; only Komga accepts a write.
     report_progress_komga = true,

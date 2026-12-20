@@ -32,7 +32,7 @@ local Open = {}
 -- One per catalog, replaced as the user navigates, so it cannot grow.
 local last_feed = {}
 
--- Kinds sniffed from the feed-level <author>, keyed by catalog title.
+-- Kinds sniffed from the feed's own signature, keyed by catalog title.
 -- Never persisted; the marker's server_kind is the durable record.
 local sniffed = {}
 
@@ -102,17 +102,17 @@ function Open.noteFeed(browser, feed_url, catalog)
     end
 end
 
--- Record the server kind from the name the feed signs itself with.
--- Best-effort: an unrecognised author leaves the kind unknown.
--- <author> is a child of <feed>, so read the unwrapped feed like the entries.
+-- Record the server kind from the signature the feed carries (author or id).
+-- Best-effort: an unrecognised feed leaves the kind unknown.
+-- <author> and <id> are children of <feed>, so read the unwrapped feed.
 -- Re-asked of every feed: a catalog repointed at another server changes answer.
-function Open.noteCatalogAuthor(browser, catalog)
+function Open.noteCatalogKind(browser, catalog)
     local name = catalogTitle(browser)
     if not name then
         return
     end
     local feed = Net.feedFrom(catalog)
-    local kind = Base.kindFromAuthor(feed and feed.author)
+    local kind = Base.kindFromFeed(feed)
     if kind and kind ~= sniffed[name] then
         sniffed[name] = kind
         -- Logged on change: this line is how a repointed catalog shows up.
@@ -126,7 +126,7 @@ function Open.serverKindFor(browser)
     if not name then
         return nil
     end
-    return sniffed[name], sniffed[name] and "author" or nil
+    return sniffed[name], sniffed[name] and "feed" or nil
 end
 
 -- The language a URL was fetched with: Suwayomi picks the translation by it.
@@ -1316,7 +1316,7 @@ function Open.openAsBook(browser, item, stream)
         kind = Base.kindFor(raw_entry, stream.href, ctx)
         if kind then
             logger.info("Meguru: catalog", server_name,
-                "signs itself with no known author; detected", kind, "from the entry")
+                "carries no known signature; detected", kind, "from the entry")
         end
     end
 

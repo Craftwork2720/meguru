@@ -18,10 +18,19 @@ local BOOK_IN_TEMPLATE = "/books/([^/]+)/pages/"
 -- Captures what precedes /opds/: a reverse proxy's prefix, kept not rebuilt.
 local REST_IN_TEMPLATE = "^(.*)/opds/v1%.2/books/([^/]+)/pages/"
 
+-- Maki shares /series/{id}; only a Komga stream template may claim the feed.
+local function isKomgaStream(stream)
+    return stream:match(BOOK_IN_TEMPLATE) ~= nil
+end
+
 -- Series id comes from ctx.url, the feed URL: Komga puts none on a book entry.
 -- No ctx.url refuses: guessing from a title would sync the wrong series.
 -- An aggregate names no series here either; resolveSeries asks the server once.
-function Komga.discover(entry, _stream, ctx)
+function Komga.discover(entry, stream, ctx)
+    if type(stream) == "string" and stream ~= ""
+        and not isKomgaStream(stream) then
+        return nil
+    end
     local feed_url = type(ctx) == "table" and ctx.url
     if type(feed_url) ~= "string" or feed_url == "" then
         return nil

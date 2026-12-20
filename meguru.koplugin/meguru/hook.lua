@@ -105,9 +105,9 @@ local function installBrowserWraps(OPDSBrowser)
                 if not ok_note then
                     logger.warn("Meguru: could not retain the feed:", err)
                 end
-                local ok_author, err_author = pcall(Open.noteCatalogAuthor, browser, catalog)
-                if not ok_author then
-                    logger.warn("Meguru: could not sniff the catalog author:", err_author)
+                local ok_kind, err_kind = pcall(Open.noteCatalogKind, browser, catalog)
+                if not ok_kind then
+                    logger.warn("Meguru: could not sniff the catalog kind:", err_kind)
                 end
                 return catalog
             end

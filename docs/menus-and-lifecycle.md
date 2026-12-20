@@ -365,8 +365,8 @@ Invariants when touching these rows:
   `readerzooming.lua:732`) — the page is being repainted either way, so a flash on it is
   what the row promises.
 - **`Covers for folders` is the one thing below `OPDS`, and it is an exception rather
-  than a precedent.** Its three rows are switches for one feature, and as flat rows they
-  would take the `OPDS` list from four entries to six, three of them naming servers
+  than a precedent.** Its rows are switches for one feature, and as flat rows they
+  would take the `OPDS` list from four entries to seven, four of them naming servers
   instead of the file they write. The level is bought back by the row above them saying
   what the group *is* — which is the whole job `Settings` does one level up, and of
   `OPDS` one level down. The rule is that a level has to be bought, not that there is
@@ -380,7 +380,7 @@ Invariants when touching these rows:
   regroup. One server accepting a write is what keeps that row a single switch; it was
   never what kept it out of the servers' list. The cost is one tap on rows that name the
   server anyway, and it is paid so that `Settings` holds the rows about the book in hand.
-- **`Covers for folders` is one switch per server, all three on by default**, and the
+- **`Covers for folders` is one switch per server, all on by default**, and the
   file it governs is `meguru/seriescover`'s `.cover.jpg` in the series folder. It is
   written for whatever *outside* KOReader reads it: nothing here reads it back, and the
   plugin never removes it, so turning a server off stops new files and leaves the ones
@@ -530,7 +530,9 @@ OPDS change (#16303), `createFlatXTable` accumulates `author` like `entry` and `
 so the single feed-level `<author>` arrives as `{ { name = ..., uri = ... } }`. Reading
 `.name` off the author table then finds nothing and every server looks unknown — no
 kind, so no top-of-feed row, and a book opened from a feed stays flat. `Base.kindFromAuthor`
-walks one pair and an array of them alike.
+walks one pair and an array of them alike. Maki signs no author at all, so
+`Base.kindFromFeed` also asks each driver's `idSignatures` against the feed-level `<id>`
+(a `urn:maki:` URN); an id is a string, not an array.
 
 **`OPDSBrowser:parseFeed` parses more than browsable feeds.**
 `genItemTableFromCatalog` parses the catalog's OpenSearch descriptor through that same

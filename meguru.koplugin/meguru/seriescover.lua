@@ -13,7 +13,7 @@ local SeriesCover = {}
 SeriesCover.FILENAME = ".cover.jpg"
 
 -- Closed: Settings.get warns on an unknown key, so gate on this first.
-SeriesCover.KINDS = { "suwayomi", "kavita", "komga" }
+SeriesCover.KINDS = { "suwayomi", "kavita", "komga", "maki" }
 
 local function settingFor(kind)
     return "folder_cover_" .. kind

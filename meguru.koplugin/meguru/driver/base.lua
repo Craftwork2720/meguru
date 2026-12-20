@@ -8,6 +8,7 @@ local registry = {}
 local DRIVER_MODULES = {
     "meguru/driver/kavita",
     "meguru/driver/komga",
+    "meguru/driver/maki",
     "meguru/driver/suwayomi",
 }
 
@@ -61,7 +62,7 @@ local function collectAuthor(value, parts)
     end
 end
 
--- A feed names its software in <author>, the only clue to what lies behind it.
+-- A feed names its software in <author>, except Maki, which signs its <id>.
 -- A newer OPDS parser keeps every author in an array, feed-level one included.
 function Base.kindFromAuthor(author)
     if type(author) ~= "string" and type(author) ~= "table" then
@@ -79,6 +80,31 @@ function Base.kindFromAuthor(author)
         end
     end
     return nil
+end
+
+-- Maki's feeds sign no <author>; the feed-level <id> URN is its signature.
+function Base.kindFromId(id)
+    if type(id) ~= "string" or id == "" then
+        return nil
+    end
+    local blob = id:lower()
+    -- Sorted kinds: overlapping needles would otherwise resolve by pairs order.
+    for _, kind in ipairs(Base.kinds()) do
+        for _, needle in ipairs(registry[kind].idSignatures or {}) do
+            if blob:find(needle, 1, true) then
+                return kind
+            end
+        end
+    end
+    return nil
+end
+
+-- The one question a feed answers about itself: author first, then its URN id.
+function Base.kindFromFeed(feed)
+    if type(feed) ~= "table" then
+        return nil
+    end
+    return Base.kindFromAuthor(feed.author) or Base.kindFromId(feed.id)
 end
 
 -- Plain needles, not patterns: an unescaped character cannot throw a match.

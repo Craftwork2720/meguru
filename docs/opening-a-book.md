@@ -313,14 +313,16 @@ therefore has to leave a sidecar behind, including the choice *not* to resume: "
 from the beginning" writes page 1, or the silent seed would quietly undo it a moment
 later.
 
-The three servers differ in where that progress comes from, and it is a wire format,
+The servers differ in where that progress comes from, and it is a wire format,
 not a design choice: Kavita states `p5:lastRead` on every series-feed entry, so it
 syncs for free; Komga states `pse:lastRead` the same way, but only once the book has
 progress at all — an unread library publishes the attribute nowhere, which is what
 makes a fresh Komga look like a server that tracks nothing; Suwayomi's chapter
 entries carry no PSE attributes at all, so it is scraped out of the `<summary>`
-prose — see PROTOCOL.md. All three end up in the same column, and a series whose
-server says nothing simply offers no page.
+prose; Maki states `pse:lastRead` on an entry once the chapter has progress, one-based
+pages already read, and the page fetch Meguru makes is what writes that progress back
+— see PROTOCOL.md. All four end up in the same column, and a series whose server
+says nothing simply offers no page.
 
 **A marker opens and reads with no network and no configuration.** That is the
 property everything else is built around: `template` and `count` are in the file, and

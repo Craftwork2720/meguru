@@ -58,10 +58,13 @@ and is not one: it is the Readium surface, aimed at EPUB readers, and Komga does
 it back into the `readProgress` that produces `pse:lastRead`. Writing there would move
 the open end rather than close it.
 
-**Suwayomi and Kavita are absent, for two different reasons.** Suwayomi must not be given
-this: its own stream template carries `?updateProgress=true`, so its server is told by
-the page fetch the reader already makes — the one server whose loop was never open, by
-accident of its wire format. Kavita's write API is a different surface from its OPDS one
+**Suwayomi, Maki and Kavita are absent, for two different reasons.** Suwayomi must not be
+given this: its own stream template carries `?updateProgress=true`, so its server is told
+by the page fetch the reader already makes — the one server whose loop was never open, by
+accident of its wire format. Maki is the same kind of absence for a different wire: fetching
+an OPDS page is its progress signal (`opds.trackprogress`), so the pages Meguru already
+requests tell Maki where the reader is; sending another report would only duplicate it.
+Kavita's write API is a different surface from its OPDS one
 and wants a JWT from a login rather than the API key its URLs already carry; that is a
 second authentication path, and this plugin does not carry one.
 
