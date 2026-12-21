@@ -753,6 +753,14 @@ panel opens at best fit instead of inheriting the previous panel's pinch. The wi
 view overrides the pinch itself — it is a level change, not a stock bitmap zoom — so
 its zoom is the one the row and the store keep; see below.
 
+**The class is built with `Widget:new(PanelViewer, …)`, never `PanelViewer:new`.**
+`PanelViewer.new` resolves through `ImageViewer` in the metatable chain, and ZenOS
+swaps `ImageViewer.new` for the duration of `ReaderHighlight.onHold` to intercept stock
+image viewers with its region/pin menu. A viewer built during that hold came back as
+the menu instead of `PanelViewer` — the "button table was not found" warning on older
+builds, and `switchToImageNum` nil once the opening panel index was past the first.
+`Widget:new` builds the class it is given directly, so the swap cannot reach it.
+
 **A vertical swipe on a screen edge is inert, not a zoom, unless the reader opts in.**
 Stock `ImageViewer` uses that zone to zoom, for devices without multitouch. The panel views
 consume a vertical swipe that starts in the outer eighth of the screen and do nothing with it,

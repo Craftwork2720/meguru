@@ -9,6 +9,7 @@ local Geom = require("ui/geometry")
 local ImageViewer = require("ui/widget/imageviewer")
 local Settings = require("meguru/settings")
 local UIManager = require("ui/uimanager")
+local Widget = require("ui/widget/widget")
 local Viewport = require("meguru/viewport")
 local GestureTime = require("meguru/gesturetime")
 local logger = require("logger")
@@ -1271,7 +1272,8 @@ function PanelZoom.open(ui, page, panels, index, mode, rotate, opts, handoff)
     -- BlitBuffers are malloc'd outside the Lua heap; a free here would double-free.
     images.image_disposable = false
 
-    local viewer = PanelViewer:new{
+    -- Widget:new directly: ZenOS replaces ImageViewer.new during a long-press.
+    local viewer = Widget.new(PanelViewer, {
         ui = ui,
         page = page,
         steps = steps,
@@ -1294,7 +1296,7 @@ function PanelZoom.open(ui, page, panels, index, mode, rotate, opts, handoff)
         fullscreen = true,
         -- Hidden until the menu gesture summons it; state travels on re-open.
         buttons_visible = (opts and opts.buttons_visible == true) or false,
-    }
+    })
     -- The row is cosmetic: a failure must cost the buttons, never the view.
     local ok, err = pcall(installRow, viewer)
     if not ok then
