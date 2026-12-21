@@ -14,13 +14,22 @@ would set a value with no visible effect.
 
 **`showMeguruConfigMenu` builds and shows that instance itself**, with
 `plugin._meguru_config_dialog` holding it while it is open and
-`meguru_config_panel_index` remembering the last tab in the sidecar. It is not
-`ui.config.config_dialog`, so `ReaderConfig`'s menu hook and foreign wraps over it are
-not in its path; `CloseConfigMenu` is answered by the plugin rather than
-`ReaderConfig:onCloseConfigMenu`, and `onSetDimensions` re-initialises the dialog on
-rotation. Calls that still arrive through `ui.config:onShowConfigMenu` — the keyboard
-shortcut, zen-os's *KOReader reader menu* action — are wrapped at init to open the same
-own menu.
+`meguru_config_panel_index` remembering the last tab in the sidecar. `ui.config.config_dialog`
+points at the same instance only while it is open — cleared on close — so companion
+plugins and `ReaderConfig`'s close/resize handling can find it, but `ReaderConfig`'s
+menu hook and foreign wraps are still not in its opening path. `CloseConfigMenu` closes
+it (the plugin has a fallback handler when the field is gone), and `onSetDimensions`
+re-initialises it on rotation. Calls that arrive through `ui.config:onShowConfigMenu` —
+the keyboard shortcut, zen-os's *KOReader reader menu* action — are wrapped at init to
+open the same own menu.
+
+**Magnifier's menu button is attached explicitly after the own dialog is shown.** The
+companion plugin wraps `config.onShowConfigMenu` and reads `config.config_dialog`, so
+both the own zones bypassing that hook and the wrapper reading the field would otherwise
+leave the button off; the field above satisfies the wrapper, and `showMeguruConfigMenu`
+calls `ui.magnifier:showButton(dialog)` when the plugin is present so the zone path gets
+it too. The dialog's `onCloseWidget` hides the button; a second call from the wrapper
+swaps the button on the same dialog harmlessly.
 
 **The bottom gesture belongs to Meguru's own touch zones, ahead of stock's and
 zen-os's.** `Reader.installConfigMenuZones` registers `meguru_configmenu_tap/ext_tap`,

@@ -2077,6 +2077,13 @@ local function showMeguruConfigMenu(plugin)
         if plugin._meguru_config_dialog == dialog then
             plugin._meguru_config_dialog = nil
         end
+        local config = ui.config
+        if config and config.config_dialog == dialog then
+            config.config_dialog = nil
+            if dialog and dialog.panel_index then
+                config.last_panel_index = dialog.panel_index
+            end
+        end
         local ds = ui.doc_settings
         if ds and dialog and dialog.panel_index then
             ds:saveSetting("meguru_config_panel_index", dialog.panel_index)
@@ -2095,11 +2102,19 @@ local function showMeguruConfigMenu(plugin)
     redirectDefaults(owner)
     installInfoPanel(owner)
     plugin._meguru_config_dialog = dialog
+    if ui.config then
+        ui.config.config_dialog = dialog
+    end
     local ds = ui.doc_settings
     local panel_index = tonumber(ds and ds:readSetting("meguru_config_panel_index")) or 1
     panel_index = math.max(1, math.min(CURATED_PANELS, panel_index))
     dialog:onShowConfigPanel(panel_index)
     UIManager:show(dialog)
+-- Companion plugins hook ReaderConfig's dialog field; attach after it is set.
+    local magnifier = ui.magnifier
+    if type(magnifier) == "table" and type(magnifier.showButton) == "function" then
+        pcall(magnifier.showButton, magnifier, dialog)
+    end
     return true
 end
 
@@ -2717,7 +2732,9 @@ function Reader.install(plugin)
     end
     plugin.onSetDimensions = function(self)
         local dialog = self._meguru_config_dialog
-        if dialog and type(dialog.init) == "function" then
+        local config = self.ui and self.ui.config
+        if dialog and not (config and config.config_dialog == dialog)
+                and type(dialog.init) == "function" then
             pcall(function() dialog:init() end)
         end
     end

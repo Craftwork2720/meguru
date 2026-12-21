@@ -957,6 +957,7 @@ Each step must pass before the next:
     | a | open a Meguru book, swipe up from the bottom | Meguru's own menu with its four tabs and info icon; not zen-os's page browser or Reader controls |
     | b | tap the bottom strip just above the footer | the same menu |
     | c | reach the config dialog another way (keyboard shortcut, zen-os's *KOReader reader menu* action) | the same Meguru menu, never stock MuPDF rows |
-    | d | change tab, close, reopen the book | the same tab comes back (`meguru_config_panel_index`); no `ReaderConfig` dialog in the stack |
+    | d | change tab, close, reopen the book | the same tab comes back (`meguru_config_panel_index`); `ui.config.config_dialog` is cleared on close |
     | e | rotate while the menu is open | it re-lays out rather than leaving old geometry |
     | f | close the book, open a PDF/EPUB | the bottom gesture is stock's or zen-os's again, not Meguru's menu |
+    | g | with Magnifier installed, open the bottom menu | Magnifier's round button is on the menu, in both the swipe and the keyboard/zen-os routes; closing the menu removes it |
