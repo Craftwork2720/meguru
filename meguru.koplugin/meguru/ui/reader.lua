@@ -2505,6 +2505,8 @@ function Reader.install(plugin)
 
 -- Before ReadSettings, so our answer beats the one stock reads a moment later.
     installPanelZoom(ui)
+    -- Also here: ReaderReady may not reach the plugin on every host.
+    Reader.applyPanelGesture(plugin)
 
 -- Before the first paint: the painter stands between a failed page and a blank.
     installPageErrorPage(plugin)

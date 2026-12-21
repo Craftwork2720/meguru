@@ -161,12 +161,14 @@ the press.
 tap.** The *Open panels with* row under Tools → Meguru → Settings writes `panel_gesture`
 in `meguru/settings.lua`; it is not part of the per-book cascade, because how a view is
 opened is a question about the plugin, not about the book. `Reader.applyPanelGesture` runs
-at `onReaderReady` and from that row: with `two_finger_tap` it registers one full-screen
-`two_finger_tap` touch zone that overrides the four corner zones, and `press` returns
-false for the hold, so the hold and the tap are never both this plugin's. The zone calls
-the same `meguruPanelZoom` the hold does — the panel under the tap, the book's view, the
-same `meguruPanelZoomWanted` — so `off` in the *Panel view* row stops both. Choosing
-*Long press* again, and closing the book, remove the zone.
+at `Reader.install` (plugin init, before `ReadSettings`), at `onReaderReady` and from that
+row: with `two_finger_tap` it registers one full-screen `two_finger_tap` touch zone that
+overrides the four corner zones, and `press` returns false for the hold, so the hold and
+the tap are never both this plugin's. The zone calls the same `meguruPanelZoom` the hold
+does — the panel under the tap, the book's view, the same `meguruPanelZoomWanted` — so
+`off` in the *Panel view* row stops both. Choosing *Long press* again, and closing the
+book, remove the zone. Installing it at init makes the zone independent of the
+`ReaderReady` event reaching the plugin; the registration is idempotent either way.
 
 **Two plugins can own two gestures; they cannot own one.** While Panels+ is enabled and
 opens on the hold, the hold is Panels+'s and the tap is this plugin's: each row describes
