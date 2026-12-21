@@ -90,9 +90,9 @@ Nothing reads it, and nothing sweeps it — delete it by hand or ignore it, the 
 **Panels+ sits outermost whichever plugin loads first.** With the usual path order
 `meguru.koplugin` loads before `panelsplus.koplugin`: `Reader.install` puts this plugin's
 `press` on `hl.onPanelZoom`, then Panels+ wraps it and saves `press` as its
-`_panels_plus_original_panel_zoom`. If Panels+ has already patched the highlight, installing
-`press` replaces that saved original instead of overwriting `hl.onPanelZoom`, so the same
-chain results. Panels+ ends up **outermost**, holding this plugin's wrapper as the handler
+`_panels_plus_original_panel_zoom`. If Panels+ has already patched the highlight,
+`PanelsPlus.installHighlight` replaces that saved original instead of overwriting
+`hl.onPanelZoom`, so the same chain results. Panels+ ends up **outermost**, holding this plugin's wrapper as the handler
 it delegates to. That is the whole mechanism, and it is why the cases come out the way they
 do:
 
@@ -117,15 +117,25 @@ delegating — which is a fact about *their* state that they are the ones who ca
 **The `press` handler reads nothing from the other plugin** — no name, no field, no
 `isEnabled()` — so a rename or a rewrite on that side cannot make its answer wrong.
 Installation and ownership read only the fields listed here (`_panels_plus_plugin`,
-`_panels_plus_original_panel_zoom`, `isEnabled`, `opensOnHold`). What `press` *does* read off
+`_panels_plus_original_panel_zoom`, `isEnabled`, `opensOnHold`), and all of that knowledge
+lives in `compat/panelsplus.lua`; the rest of the plugin talks to the provider registry.
+What `press` *does* read off
 the class is stock's own `onPanelZoom`, as the fallback for a press this detector cannot
 serve: a refused page must land in stock's single-region viewer and never in a second
 sequence, or which engine ran would depend on the page.
 
+**Third-party knowledge lives behind adapters and a provider registry.**
+`meguru/panelproviders.lua` holds every panel-view provider other than Meguru's own views;
+`compat/panelsplus.lua` registers Panels+ and is the only module that touches its plugin
+table or fields. `compat/zenos.lua` names the touch zone ZenOS registers so the own menu
+can override it, and `compat/magnifier.lua` attaches Magnifier's button to the own dialog.
+A companion plugin may register another provider through `Meguru:registerPanelProvider`;
+the registry expects the same fields the Panels+ adapter supplies.
+
 **There is no row for who owns the gesture: one gesture cannot have two owners.** The
 *Panel view* row changes shape instead. Panels+ is in the row while it sits above this
 plugin's wrapper, is switched on, and **answers the gesture this row sets**
-(`Reader.panelsPlusAnswers`): Panels+ opening on the hold while the trigger is the hold, or
+(`PanelProviders.answering`): Panels+ opening on the hold while the trigger is the hold, or
 on the tap while the trigger is the tap. Then the row is `panels+`, `off` and the same
 three views, with `panels+` first. When Panels+ answers the other gesture the choice is
 not offered at all and the row is `off` and the three views — a control that cannot be
@@ -138,18 +148,19 @@ switch: `kopt_panel_owner` per book, `panel_owner` in the series store, and
 the row, and the owner is not a question.
 
 **Reading the rival's answer, and making it yield, is the price of that row.**
-`Reader.panelsPlusPresent` asks the plugin registered as `panelsplus` whether it is
-switched on and checks that our `press` is still below it; `Reader.panelsPlusAnswers`
-adds whether it opens on the gesture this plugin uses. `meguru` ownership is enforced on
+The Panels+ adapter's `present` asks the plugin registered as `panelsplus` whether it is
+switched on and checks that our `press` is still below it; `answers` adds whether it opens
+on the gesture this plugin uses. `PanelProviders` asks each registered provider in turn,
+so the row works with any provider that supplies them. `meguru` ownership is enforced on
 two fields: Panels+'s wrapper consults `_panels_plus_plugin` on every hold, so clearing
 it makes the wrapper delegate to its saved original — this plugin's `press` — and
-`panelsplus` ownership puts the plugin back. The tap zone lists
-`panels_plus_two_finger_tap` in its overrides along with the four stock corners, so
-`meguru_two_finger_tap` is ordered before the rival's zone whichever plugin registered
-first or re-registered its zone; the handler consults `_meguru_panels_plus_yield` and
-either opens here for `meguru` or declines and lets the rival's zone answer for
-`panelsplus`. With the two-finger trigger the hold is not this plugin's, so
-`applyPanelOwner` leaves `_panels_plus_plugin` set and only the tap follows the owner.
+`panelsplus` ownership puts the plugin back, all in the adapter's `applyOwner`. The tap
+zone lists each provider's `tapOverrides` (`panels_plus_two_finger_tap` for Panels+) along
+with the four stock corners, so `meguru_two_finger_tap` is ordered before the rival's zone
+whichever plugin registered first or re-registered its zone; the handler consults
+`_meguru_panel_yield` and either opens here for `meguru` or declines and lets the rival's
+zone answer for `panelsplus`. With the two-finger trigger the hold is not this plugin's,
+so `applyPanelOwner` leaves `_panels_plus_plugin` set and only the tap follows the owner.
 Panels+ also forces `panel_zoom_enabled` back on while reading settings, so an `off`
 would not survive a reopen with nothing else done: `onReaderReady` re-asserts the file's
 answer and applies the owner after every `ReadSettings` handler has run.
@@ -169,7 +180,7 @@ in `meguru/settings.lua`; it is not part of the per-book cascade, because how a 
 opened is a question about the plugin, not about the book. `Reader.applyPanelGesture` runs
 at `Reader.install` (plugin init, before `ReadSettings`), at `onReaderReady` and from that
 row: with `two_finger_tap` it registers one full-screen `two_finger_tap` touch zone that
-overrides the four corner zones and `panels_plus_two_finger_tap`, and `press` returns
+overrides the four corner zones and every provider's tap zone, and `press` returns
 false for the hold, so the hold and the tap are never both this plugin's. The zone calls the same `meguruPanelZoom` the hold
 does — the panel under the tap, the book's view, the same `meguruPanelZoomWanted` — so
 `off` in the *Panel view* row stops both. Choosing *Long press* again, and closing the
@@ -179,8 +190,9 @@ book, remove the zone. Installing it at init makes the zone independent of the
 **Two plugins can own two gestures; they cannot own one.** While Panels+ is enabled and
 opens on the hold, the hold is Panels+'s and the tap is this plugin's: each row describes
 its own plugin, and neither has to agree with the other. When Panels+ is itself set to
-the two-finger tap, both own the tap and the book's owner decides: `panelsPlusTakesTwoFinger`
-makes this plugin's handler consult `_meguru_panels_plus_yield` before opening, so
+the two-finger tap, both own the tap and the book's owner decides:
+`PanelProviders.takesTwoFinger` makes this plugin's handler consult `_meguru_panel_yield`
+before opening, so
 `meguru` opens here and `panelsplus` declines and lets the rival's zone answer. While the
 book is `off`, the handler consumes the tap instead: Panels+'s own tap zone does not read
 `panel_zoom_enabled`, so declining would hand it a view the row turned off. That check

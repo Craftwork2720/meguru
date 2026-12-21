@@ -2,6 +2,7 @@
 
 local logger = require("logger")
 
+local PanelProviders = require("meguru/panelproviders")
 local SeriesState = require("meguru/seriesstate")
 local Settings = require("meguru/settings")
 
@@ -126,9 +127,9 @@ local SERIES_READERS = {
         local c = configurableOf(ui)
         return c and c.panel_view
     end,
-    -- Only a question while Panels+ is the rival; the plugin decides that.
+    -- Only a question while a provider is present; the registry answers that.
     panel_owner = function(ui)
-        if not (ui and ui._meguru_panels_plus_active) then
+        if not (ui and ui._meguru_panel_rival_present) then
             return nil
         end
         local c = configurableOf(ui)
@@ -217,18 +218,18 @@ end
 -- Three keys as one row: the view, KOReader's per-file on/off, and the owner.
 function Defaults.seedPanelView(ui, configurable, series)
     local ds = ui.doc_settings
-    local active = ui._meguru_panels_plus_active == true
-    -- Only while Panels+ is the rival; the view is its own fallback either way.
+    local active = ui._meguru_panel_rival_present == true
+    -- Only while a provider is the rival; the view is its fallback either way.
     if active then
         local owner = seriesValue(series, "panel_owner")
-        if owner ~= "panelsplus" and owner ~= "meguru" then
+        if not PanelProviders.validOwner(ui, owner) then
             owner = ds and ds:readSetting("kopt_panel_owner")
         end
-        if owner ~= "panelsplus" and owner ~= "meguru" then
+        if not PanelProviders.validOwner(ui, owner) then
             owner = Settings.get("panel_owner")
         end
-        if owner ~= "panelsplus" and owner ~= "meguru" then
-            owner = "panelsplus"
+        if not PanelProviders.validOwner(ui, owner) then
+            owner = PanelProviders.defaultOwner(ui)
         end
         configurable.panel_owner = owner
     else

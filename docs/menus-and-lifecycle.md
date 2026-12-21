@@ -26,16 +26,17 @@ open the same own menu.
 **Magnifier's menu button is attached explicitly after the own dialog is shown.** The
 companion plugin wraps `config.onShowConfigMenu` and reads `config.config_dialog`, so
 both the own zones bypassing that hook and the wrapper reading the field would otherwise
-leave the button off; the field above satisfies the wrapper, and `showMeguruConfigMenu`
-calls `ui.magnifier:showButton(dialog)` when the plugin is present so the zone path gets
-it too. The dialog's `onCloseWidget` hides the button; a second call from the wrapper
-swaps the button on the same dialog harmlessly.
+leave the button off; the field above satisfies the wrapper, and the
+`compat/magnifier.lua` adapter calls `ui.magnifier:showButton(dialog)` when the plugin is
+present so the zone path gets it too. The dialog's `onCloseWidget` hides the button; a
+second call from the wrapper swaps the button on the same dialog harmlessly.
 
 **The bottom gesture belongs to Meguru's own touch zones, ahead of stock's and
 zen-os's.** `Reader.installConfigMenuZones` registers `meguru_configmenu_tap/ext_tap`,
 `..._swipe/ext_swipe`, and `..._pan/ext_pan` with the same `DTAP_ZONE_CONFIG` and
 `DTAP_ZONE_CONFIG_EXT` geometry as stock, overriding `readerconfigmenu_*`,
-`paging_*`/`rolling_*`, and `zen_page_browser_reader`; the swipe zone starts at
+`paging_*`/`rolling_*`, and the ZenOS page-browser zone named in `compat/zenos.lua`; the
+swipe zone starts at
 `min(DTAP_ZONE_CONFIG.y, 0.86)` so it covers the strip zen-os claims too. The
 dependency edges survive zen-os re-registering its zone on `ReaderReady` and
 `onSetDimensions` because `DepGraph:removeNode` keeps non-native deps. The stock

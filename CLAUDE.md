@@ -23,6 +23,7 @@ behaviour reference and fallback.
 meguru.koplugin/            plugin source, installed as one folder
 meguru.koplugin/main.lua    plugin class: provider registration, menu dispatch, reader install
 meguru.koplugin/meguru/     core modules (paths, fs, settings, net, feed, marker, pse, panel, ...)
+meguru.koplugin/meguru/compat/  third-party adapters: panelsplus, zenos, magnifier
 meguru.koplugin/meguru/driver/  per-server drivers: base, suwayomi, kavita, komga, maki
 meguru.koplugin/meguru/doc/     Document subclass, image decoding, per-book defaults
 meguru.koplugin/meguru/ui/      open, reader, panelzoom, info, menu, catalog

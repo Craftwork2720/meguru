@@ -15,6 +15,7 @@ local Image = require("meguru/doc/image")
 local MeguruDocument = require("meguru/doc/document")
 local Menu = require("meguru/ui/menu")
 local Open = require("meguru/ui/open")
+local PanelProviders = require("meguru/panelproviders")
 local Paths = require("meguru/paths")
 local Reader = require("meguru/ui/reader")
 local Settings = require("meguru/settings")
@@ -94,9 +95,9 @@ function Meguru:onReadSettings(_config)
         and Settings.get("exclude_statistics") then
         document.is_pic = true
     end
-    -- Seeded here: the panel defaults need to know whether Panels+ owns the press.
+    -- Seeded here: the panel defaults need to know whether a provider owns the press.
     if self.ui then
-        self.ui._meguru_panels_plus_active = Reader.panelsPlusPresent(self.ui)
+        self.ui._meguru_panel_rival_present = PanelProviders.anyPresent(self.ui)
     end
     local ok, err = pcall(Defaults.apply, self.ui, document)
     if not ok then
@@ -110,11 +111,16 @@ function Meguru:onReadSettings(_config)
     end
 end
 
--- Panels+ re-asserts the live field at ReadSettings; apply the file's answer and owner.
+-- A provider re-asserts the live field; apply the file's answer and owner.
 function Meguru:onReaderReady()
     Reader.applyPanelZoomAnswer(self)
     Reader.applyPanelGesture(self)
     Reader.installConfigMenuZones(self)
+end
+
+-- Public hook: companion plugins register another panel-view provider.
+function Meguru:registerPanelProvider(provider)
+    return PanelProviders.register(provider)
 end
 
 -- Same class on both surfaces; presence of a document picks the menu.
