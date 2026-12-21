@@ -1135,9 +1135,9 @@ local function openPanelViewFromTap(ui, ges)
     return opened ~= false
 end
 
-local function installTwoFingerZone(ui)
+local function installTwoFingerZone(ui, refresh)
     if type(ui.registerTouchZones) ~= "function"
-            or ui._meguru_two_finger_zone then
+            or (ui._meguru_two_finger_zone and not refresh) then
         return
     end
     local zone = {
@@ -1156,14 +1156,14 @@ local function installTwoFingerZone(ui)
 end
 
 -- The trigger is the plugin's question, not the book's: one answer for all.
-function Reader.applyPanelGesture(plugin)
+function Reader.applyPanelGesture(plugin, refresh)
     local ui = plugin and plugin.ui
     local doc = ui and ui.document
     if not (doc and doc.provider == "meguru") then
         return false
     end
     if Settings.get("panel_gesture") == "two_finger_tap" then
-        installTwoFingerZone(ui)
+        installTwoFingerZone(ui, refresh)
     else
         removeTwoFingerZone(ui)
     end
@@ -1200,6 +1200,12 @@ function Reader.applyPanelZoomAnswer(plugin)
     end
     local configurable = doc.configurable
     local owner = configurable and configurable.panel_owner
+    if not PanelProviders.validOwner(ui, owner) then
+        owner = PanelProviders.defaultOwner(ui)
+        if configurable then
+            configurable.panel_owner = owner
+        end
+    end
     applyPanelOwner(ui, owner)
 end
 
@@ -2243,6 +2249,24 @@ local function curateConfigMenu(plugin)
     end
     config._meguru_curated = wrapper
     config.onShowConfigMenu = wrapper
+    return true
+end
+
+-- Late provider registration: attach it to the book that is already open.
+function Reader.refreshPanelProvider(plugin)
+    local ui = plugin and plugin.ui
+    local doc = ui and ui.document
+    if not (doc and doc.provider == "meguru") then
+        return false
+    end
+    local hl = ui.highlight
+    local press = hl and hl._meguru_panel_zoom_press
+    if type(press) == "function" then
+        PanelProviders.installHighlight(hl, press)
+    end
+    Reader.applyPanelZoomAnswer(plugin)
+    Reader.applyPanelGesture(plugin, true)
+    curateConfigMenu(plugin)
     return true
 end
 

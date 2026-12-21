@@ -130,7 +130,10 @@ sequence, or which engine ran would depend on the page.
 table or fields. `compat/zenos.lua` names the touch zone ZenOS registers so the own menu
 can override it, and `compat/magnifier.lua` attaches Magnifier's button to the own dialog.
 A companion plugin may register another provider through `Meguru:registerPanelProvider`;
-the registry expects the same fields the Panels+ adapter supplies.
+the registry expects the same fields the Panels+ adapter supplies. Registering while a
+Meguru book is already open applies the provider to that book: its highlight hook runs,
+the owner is re-applied, the two-finger zone is re-registered with its overrides, and the
+curated options are rebuilt.
 
 **There is no row for who owns the gesture: one gesture cannot have two owners.** The
 *Panel view* row changes shape instead. Panels+ is in the row while it sits above this

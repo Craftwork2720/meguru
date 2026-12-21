@@ -120,7 +120,11 @@ end
 
 -- Public hook: companion plugins register another panel-view provider.
 function Meguru:registerPanelProvider(provider)
-    return PanelProviders.register(provider)
+    local ok = PanelProviders.register(provider)
+    if ok then
+        Reader.refreshPanelProvider(self)
+    end
+    return ok
 end
 
 -- Same class on both surfaces; presence of a document picks the menu.
