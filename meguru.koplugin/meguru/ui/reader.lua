@@ -2561,6 +2561,14 @@ function Reader.install(plugin)
             ui:handleEvent(Event:new("ReZoom"))
         end)
 
+-- A plugin may set its own zoom mode after ReadSettings; the fit still wins.
+        ui:registerPostReaderReadyCallback(function()
+            local ok_fit, err_fit = pcall(Defaults.applyFit, ui)
+            if not ok_fit then
+                logger.warn("Meguru: could not apply the fit after layout:", err_fit)
+            end
+        end)
+
 -- First look at the pair; every plugin's seeding has run by now.
         ui:registerPostReaderReadyCallback(function()
             syncSpread(ui)

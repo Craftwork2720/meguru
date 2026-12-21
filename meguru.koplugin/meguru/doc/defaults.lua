@@ -435,7 +435,7 @@ end
 function Defaults.seedFit(ui, series)
     local zooming = ui.zooming
     if not (zooming and type(zooming.setZoomMode) == "function") then
-        return
+        return false
     end
     local ds = ui.doc_settings
     local fit = seriesValue(series, "opdsbook_fit")
@@ -454,6 +454,36 @@ function Defaults.seedFit(ui, series)
             ds:saveSetting("zoom_mode", desired)
         end
     end
+    return desired or false
+end
+
+local function reapplyFit(ui, desired)
+    local zooming = ui.zooming
+    if zooming and type(zooming.setZoomMode) == "function"
+        and zooming.zoom_mode ~= desired then
+        zooming:setZoomMode(desired)
+        local ds = ui.doc_settings
+        if ds then
+            ds:saveSetting("zoom_mode", desired)
+        end
+    end
+end
+
+-- Re-asserted at ReaderReady: a plugin may set zoom after ReadSettings.
+function Defaults.applyFit(ui)
+    local doc = ui and ui.document
+    if not (doc and doc.provider == "meguru") then
+        return false
+    end
+    local seeded = ui._meguru_seeded_fit
+    if seeded then
+        reapplyFit(ui, seeded)
+        return true
+    end
+    local key = SeriesState.keyFor(doc)
+    local series = key and SeriesState.answersFor(doc) or nil
+    Defaults.seedFit(ui, series)
+    return true
 end
 
 -- Applies every seed; a no-op for any non-Meguru document.
@@ -475,7 +505,7 @@ function Defaults.apply(ui, doc)
     Defaults.seedScrollMode(ui, configurable, series)
     Defaults.seedRotation(ui, configurable, series)
     Defaults.seedNightMode(ui, configurable)
-    Defaults.seedFit(ui, series)
+    ui._meguru_seeded_fit = Defaults.seedFit(ui, series)
 
     -- The reader derived the page's box before these seeds; re-derive it now.
     if type(ui.handleEvent) == "function" then

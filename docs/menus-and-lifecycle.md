@@ -469,7 +469,10 @@ Invariants when touching these rows:
   treatment.** A book opened a *second* time does not show the fault, and that is the same
   mechanism rather than an exception: its own stored `kopt_trim_page` is loaded into the
   configurable before the derivation, so only a book's **first** open has the row's
-  default standing where the reader's choice should be.
+  default standing where the reader's choice should be. **The fit is also re-asserted
+  at `ReaderReady`** (`Defaults.applyFit`, in a post-ReaderReady callback): a plugin may
+  set its own zoom mode after `ReadSettings`, so the seeded value is kept and re-applied;
+  a fit already in force makes the second pass a no-op.
 - **`pagenumbercrop.koplugin` patches a Meguru document in its own init, and this plugin
   takes the crop seam back on `ReaderReady`.** That plugin's init gates on
   `document.koptinterface` — the sentinel this engine exposes for `ReaderConfig` — and then
