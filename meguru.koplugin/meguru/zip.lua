@@ -99,6 +99,7 @@ local function loadZlib()
     end
     zlib_checked = true
     local ok, lib = pcall(function()
+        -- Distinct symbol names: another plugin may cdef zlib with its own stream.
         ffi.cdef[[
             typedef struct meguru_z_stream {
                 const unsigned char *next_in;
@@ -116,10 +117,11 @@ local function loadZlib()
                 unsigned long adler;
                 unsigned long reserved;
             } meguru_z_stream;
-            const char *zlibVersion(void);
-            int inflateInit2_(meguru_z_stream *, int, const char *, int);
-            int inflate(meguru_z_stream *, int);
-            int inflateEnd(meguru_z_stream *);
+            const char *meguru_zlibVersion(void) __asm__("zlibVersion");
+            int meguru_inflateInit2_(meguru_z_stream *, int, const char *, int)
+                __asm__("inflateInit2_");
+            int meguru_inflate(meguru_z_stream *, int) __asm__("inflate");
+            int meguru_inflateEnd(meguru_z_stream *) __asm__("inflateEnd");
         ]]
         return ffi.loadlib("z", 1)
     end)
@@ -135,7 +137,7 @@ local function inflateRaw(data, usize)
         return nil
     end
     local strm = ffi.new("meguru_z_stream[1]")
-    if lib.inflateInit2_(strm, -15, lib.zlibVersion(),
+    if lib.meguru_inflateInit2_(strm, -15, lib.meguru_zlibVersion(),
         ffi.sizeof("meguru_z_stream")) ~= 0 then
         return nil
     end
@@ -144,9 +146,9 @@ local function inflateRaw(data, usize)
     strm[0].avail_in = #data
     strm[0].next_out = buf
     strm[0].avail_out = usize
-    local res = lib.inflate(strm, 4) -- Z_FINISH
+    local res = lib.meguru_inflate(strm, 4) -- Z_FINISH
     local out_len = tonumber(strm[0].total_out)
-    lib.inflateEnd(strm)
+    lib.meguru_inflateEnd(strm)
     if res ~= 1 or out_len ~= usize then
         return nil
     end
@@ -228,7 +230,7 @@ function Reader:readPrefix(name, max_bytes)
             return nil
         end
         local strm = ffi.new("meguru_z_stream[1]")
-        if lib.inflateInit2_(strm, -15, lib.zlibVersion(),
+        if lib.meguru_inflateInit2_(strm, -15, lib.meguru_zlibVersion(),
             ffi.sizeof("meguru_z_stream")) ~= 0 then
             return nil
         end
@@ -246,13 +248,13 @@ function Reader:readPrefix(name, max_bytes)
             remaining = remaining - #chunk
             strm[0].next_in = ffi.cast("const unsigned char *", chunk)
             strm[0].avail_in = #chunk
-            local res = lib.inflate(strm, 0) -- Z_NO_FLUSH
+            local res = lib.meguru_inflate(strm, 0) -- Z_NO_FLUSH
             if res ~= 0 then
                 break
             end
         end
         local out_len = tonumber(strm[0].total_out) or 0
-        lib.inflateEnd(strm)
+        lib.meguru_inflateEnd(strm)
         if out_len < 1 then
             return nil
         end

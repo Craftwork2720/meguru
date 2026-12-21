@@ -45,7 +45,10 @@ jumps to an entry by its local-header offset. The reason is measured: libarchive
 `next_header` seeks to every local header, 98–260 ms across the 185–464 entry
 sample archives, against ~5 ms for the directory — and a document paid a whole
 walk twice, once for `ComicInfo` and once for the all-JPEG guard. Stored entries
-are read directly and deflated ones through zlib's raw inflate. A ZIP64 record,
+are read directly and deflated ones through zlib's raw inflate, declared under
+`meguru_` symbol aliases (`__asm__`): a plugin that cdefs `inflateInit2_` with its
+own stream struct (FloatDict) would otherwise own the symbol and turn the call into
+a type mismatch. A ZIP64 record,
 an encrypted entry, an unknown compression method or a directory that will not
 parse makes `Zip.open`/`read` answer nil, and the libarchive path runs exactly as
 it did before: the index sits in front of that reader, it does not replace it.
