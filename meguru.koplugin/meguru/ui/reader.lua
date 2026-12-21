@@ -1064,7 +1064,12 @@ local function installPanelZoom(ui)
         end
         return meguruPanelZoom(self, arg, ges, native)
     end
-    hl.onPanelZoom = press
+-- Panels+ loaded first already holds the outer wrapper; sit beneath it.
+    if type(hl._panels_plus_original_panel_zoom) == "function" then
+        hl._panels_plus_original_panel_zoom = press
+    else
+        hl.onPanelZoom = press
+    end
     -- Identity only: a rival patching later replaces this field with its own.
     hl._meguru_panel_zoom_press = press
 
@@ -1120,7 +1125,9 @@ local function panelsPlusTakesTwoFinger(ui)
 end
 
 -- The four stock corner taps give way to the view, as they do in Panels+.
+-- Panels+'s own tap zone is listed too: plugin order must not pick the winner.
 local TWO_FINGER_OVERRIDES = {
+    "panels_plus_two_finger_tap",
     "two_finger_tap_top_left_corner",
     "two_finger_tap_top_right_corner",
     "two_finger_tap_bottom_left_corner",

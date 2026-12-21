@@ -961,3 +961,4 @@ Each step must pass before the next:
     | e | rotate while the menu is open | it re-lays out rather than leaving old geometry |
     | f | close the book, open a PDF/EPUB | the bottom gesture is stock's or zen-os's again, not Meguru's menu |
     | g | with Magnifier installed, open the bottom menu | Magnifier's round button is on the menu, in both the swipe and the keyboard/zen-os routes; closing the menu removes it |
+    | h | with Panels+ enabled and both plugins set to two-finger tap: pick one of Meguru's views, tap two fingers, then pick `panels+` and repeat | Meguru's view opens first, Panels+ opens second; the same order whether Meguru or Panels+ loaded first |

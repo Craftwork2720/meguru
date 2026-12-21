@@ -87,12 +87,14 @@ is forced off with it: nothing on a streamed page is text, and that fallback rea
 Nothing reads it, and nothing sweeps it — delete it by hand or ignore it, the way
 `meguru.sqlite3` and `cache/meguru/` are handled.
 
-**Which plugin answers is decided by who patched the gesture last, and it is not this one.**
-`pluginloader` sorts plugin directories by path, so `meguru.koplugin` loads — and `Reader.install`
-wraps `hl.onPanelZoom` — *before* `panelsplus.koplugin` does. A plugin that wants this gesture
-patches the same field and saves whatever it found as its "original", so Panels+ ends up
-**outermost**, holding this plugin's wrapper as the handler it delegates to. That is the whole
-mechanism, and it is why the cases come out the way they do:
+**Panels+ sits outermost whichever plugin loads first.** With the usual path order
+`meguru.koplugin` loads before `panelsplus.koplugin`: `Reader.install` puts this plugin's
+`press` on `hl.onPanelZoom`, then Panels+ wraps it and saves `press` as its
+`_panels_plus_original_panel_zoom`. If Panels+ has already patched the highlight, installing
+`press` replaces that saved original instead of overwriting `hl.onPanelZoom`, so the same
+chain results. Panels+ ends up **outermost**, holding this plugin's wrapper as the handler
+it delegates to. That is the whole mechanism, and it is why the cases come out the way they
+do:
 
 | what is installed | who answers a long-press in a Meguru book |
 |---|---|
@@ -112,11 +114,13 @@ So the check is gone rather than corrected, and the wrapper does one thing: it h
 Whether it is reached at all is then decided by the plugin that is above it — enabled, or off and
 delegating — which is a fact about *their* state that they are the ones who can report.
 
-**It reads nothing at all from the other plugin** — no name, no field, no `isEnabled()` — so a
-rename or a rewrite on that side cannot make this wrong. What it *does* read off the class is
-stock's own `onPanelZoom`, as the fallback for a press this detector cannot serve: a refused page
-must land in stock's single-region viewer and never in a second sequence, or which engine ran
-would depend on the page.
+**The `press` handler reads nothing from the other plugin** — no name, no field, no
+`isEnabled()` — so a rename or a rewrite on that side cannot make its answer wrong.
+Installation and ownership read only the fields listed here (`_panels_plus_plugin`,
+`_panels_plus_original_panel_zoom`, `isEnabled`, `opensOnHold`). What `press` *does* read off
+the class is stock's own `onPanelZoom`, as the fallback for a press this detector cannot
+serve: a refused page must land in stock's single-region viewer and never in a second
+sequence, or which engine ran would depend on the page.
 
 **There is no row for who owns the gesture: one gesture cannot have two owners.** The
 *Panel view* row changes shape instead. Panels+ is in the row while it sits above this
@@ -130,23 +134,25 @@ Panels+ and is the owner a book starts with; `off` is the file's own `panel_zoom
 which stops stock's hold before either handler; any of the three views takes the gesture
 back for this plugin and opens that view. The owner is a third key beside the view and the
 switch: `kopt_panel_owner` per book, `panel_owner` in the series store, and
-`meguru/settings.lua` as the default for a book with neither. Disabled or loaded before
-this plugin, Panels+ is not in the row either, and the owner is not a question.
+`meguru/settings.lua` as the default for a book with neither. Disabled, Panels+ is not in
+the row, and the owner is not a question.
 
 **Reading the rival's answer, and making it yield, is the price of that row.**
 `Reader.panelsPlusPresent` asks the plugin registered as `panelsplus` whether it is
 switched on and checks that our `press` is still below it; `Reader.panelsPlusAnswers`
-adds whether it opens on the gesture this plugin uses. Nothing else about the plugin is
-read. `meguru` ownership is enforced on two fields: Panels+'s wrapper consults
-`_panels_plus_plugin` on every hold, so clearing it makes the wrapper delegate to its
-saved original — this plugin's `press` — and `panelsplus` ownership puts the plugin back;
-the tap zone consults `_meguru_panels_plus_yield`, so the same owner makes this plugin's
-zone open or decline before the rival's zone is reached. With the two-finger trigger the
-hold is not this plugin's, so `applyPanelOwner` leaves `_panels_plus_plugin` set and only
-the tap follows the owner. Panels+ also forces `panel_zoom_enabled` back on while reading
-settings, so an `off` would not survive a reopen with nothing else done: `onReaderReady`
-re-asserts the file's answer and applies the owner after every `ReadSettings` handler has
-run.
+adds whether it opens on the gesture this plugin uses. `meguru` ownership is enforced on
+two fields: Panels+'s wrapper consults `_panels_plus_plugin` on every hold, so clearing
+it makes the wrapper delegate to its saved original — this plugin's `press` — and
+`panelsplus` ownership puts the plugin back. The tap zone lists
+`panels_plus_two_finger_tap` in its overrides along with the four stock corners, so
+`meguru_two_finger_tap` is ordered before the rival's zone whichever plugin registered
+first or re-registered its zone; the handler consults `_meguru_panels_plus_yield` and
+either opens here for `meguru` or declines and lets the rival's zone answer for
+`panelsplus`. With the two-finger trigger the hold is not this plugin's, so
+`applyPanelOwner` leaves `_panels_plus_plugin` set and only the tap follows the owner.
+Panels+ also forces `panel_zoom_enabled` back on while reading settings, so an `off`
+would not survive a reopen with nothing else done: `onReaderReady` re-asserts the file's
+answer and applies the owner after every `ReadSettings` handler has run.
 
 **For the reader with both installed, that means:** on the gesture this plugin is set to
 use, Panels+ answers unless the book, its series, or the `panel_owner` default asked for
@@ -163,8 +169,8 @@ in `meguru/settings.lua`; it is not part of the per-book cascade, because how a 
 opened is a question about the plugin, not about the book. `Reader.applyPanelGesture` runs
 at `Reader.install` (plugin init, before `ReadSettings`), at `onReaderReady` and from that
 row: with `two_finger_tap` it registers one full-screen `two_finger_tap` touch zone that
-overrides the four corner zones, and `press` returns false for the hold, so the hold and
-the tap are never both this plugin's. The zone calls the same `meguruPanelZoom` the hold
+overrides the four corner zones and `panels_plus_two_finger_tap`, and `press` returns
+false for the hold, so the hold and the tap are never both this plugin's. The zone calls the same `meguruPanelZoom` the hold
 does — the panel under the tap, the book's view, the same `meguruPanelZoomWanted` — so
 `off` in the *Panel view* row stops both. Choosing *Long press* again, and closing the
 book, remove the zone. Installing it at init makes the zone independent of the
