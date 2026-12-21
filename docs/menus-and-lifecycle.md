@@ -7,17 +7,40 @@ Part of the design record; [CLAUDE.md](../CLAUDE.md) is the map.
 ## Reading options and the menus
 
 Meguru books share KOReader's per-book `kopt_*` settings — and, in front of them, one
-set of answers per series — so the bottom `ConfigDialog` is **curated** rather than
-replaced: rows the engine does not implement (page margins, auto-straighten, the reflow
-and zoom-matrix family) are dropped, because each would set a value with no visible
-effect.
+set of answers per series — so the bottom menu is **Meguru's own `ConfigDialog`
+instance, curated rather than stock's**: rows the engine does not implement (page
+margins, auto-straighten, the reflow and zoom-matrix family) are dropped, because each
+would set a value with no visible effect.
+
+**`showMeguruConfigMenu` builds and shows that instance itself**, with
+`plugin._meguru_config_dialog` holding it while it is open and
+`meguru_config_panel_index` remembering the last tab in the sidecar. It is not
+`ui.config.config_dialog`, so `ReaderConfig`'s menu hook and foreign wraps over it are
+not in its path; `CloseConfigMenu` is answered by the plugin rather than
+`ReaderConfig:onCloseConfigMenu`, and `onSetDimensions` re-initialises the dialog on
+rotation. Calls that still arrive through `ui.config:onShowConfigMenu` — the keyboard
+shortcut, zen-os's *KOReader reader menu* action — are wrapped at init to open the same
+own menu.
+
+**The bottom gesture belongs to Meguru's own touch zones, ahead of stock's and
+zen-os's.** `Reader.installConfigMenuZones` registers `meguru_configmenu_tap/ext_tap`,
+`..._swipe/ext_swipe`, and `..._pan/ext_pan` with the same `DTAP_ZONE_CONFIG` and
+`DTAP_ZONE_CONFIG_EXT` geometry as stock, overriding `readerconfigmenu_*`,
+`paging_*`/`rolling_*`, and `zen_page_browser_reader`; the swipe zone starts at
+`min(DTAP_ZONE_CONFIG.y, 0.86)` so it covers the strip zen-os claims too. The
+dependency edges survive zen-os re-registering its zone on `ReaderReady` and
+`onSetDimensions` because `DepGraph:removeNode` keeps non-native deps. The stock
+`activation_menu` gate is reproduced (`swipe` turns off tap, `tap` turns off swipe);
+if the gate refuses, the handler returns false and the gesture falls through to
+whoever was behind it. Zones are re-registered at `ReaderReady` and removed with the
+document's other Meguru zones on close.
 
 **`ui.config.options` stays curated for the whole book, not only while the dialog is
 open.** Other surfaces read that table directly instead of opening `ReaderConfig` —
 zen-os's *Reader controls* panel among them — and stock `KoptOptions` would put its
-MuPDF-only rows back in front of a reader there. The table is rebuilt on every menu open
-and at `ReaderReady`, because some rows depend on the device and on plugins loaded after
-this one.
+MuPDF-only rows back in front of a reader there. The table is rebuilt at
+`ReaderReady` and on every `curateConfigMenu` pass, because some rows depend on the
+device and on plugins loaded after this one.
 
 **The four tabs carry this plugin's icons, and a PDF's carry KOReader's**, which is
 worth knowing before anyone "simplifies" it. `meguru/icons` gives the tabs names of
@@ -59,7 +82,7 @@ how far through the book that is, and what the book says about itself — and it
 panel at all. Its own glyph is a progress ring: the info "i" inside a circle whose black
 arc is `page / total`, the same ratio the popup's bar shows, over a grey track, so the
 progress reads without opening the popup. The menu bar takes only an icon name, so
-`curateConfigMenu` hands the ratio to `meguru/icons` (`Icons.setProgress`) before the
+`showMeguruConfigMenu` hands the ratio to `meguru/icons` (`Icons.setProgress`) before the
 dialog builds its items, and the `IconWidget` wrap in `Icons.install` swaps in the drawn
 ring in place of `info.svg`; with no total to measure, the shipped SVG glyph is used.
 Tapping the button flashes through `IconButton`'s `"fast"` refresh, which on Kindle's
@@ -68,17 +91,15 @@ DU waveform is forced monochrome and would drop the light grey track, so
 The dialog offers no other way to put a *button* in that bar: the bar is
 built from `config_options`, one `IconButton` per entry, and every one of them dispatches
 the same `ShowConfigPanel` event. So the entry is added and the event is answered for it
-— `installInfoPanel`, a wrap on the dialog *instance* installed in `curateConfigMenu`
-right after `redirectDefaults`, and for the same reason (the dialog is built fresh inside
-`orig`, so there is nothing to accumulate and nothing outliving the menu). The ordering
-is load-bearing: `ReaderConfig:onShowConfigMenu` calls `onShowConfigPanel(last_panel_index)`
-itself, to reopen on the remembered tab, and that call has to reach the stock method —
-installed any earlier, a book that remembered its last tab would open its menu on the
-popup. The wrapper shows the popup and returns true, and **writes no `panel_index`**: the
-highlight stays on the tab the reader was on, dismissing the popup leaves them there, and
-`config_panel_index` can never be saved as an index that names no panel. That is also why
-the clamp below counts *panels* (`CURATED_PANELS`) rather than entries: a book read with
-stock KOReader can carry an index anywhere up to that dialog's seven.
+— `installInfoPanel`, a wrap on the dialog *instance* installed in
+`showMeguruConfigMenu` right after `redirectDefaults`, on the fresh dialog. The ordering
+is load-bearing: `showMeguruConfigMenu` calls `onShowConfigPanel(panel_index)` itself, to
+reopen on the remembered tab, and that call has to reach the stock method — installed
+any earlier, a book that remembered its last tab would open its menu on the popup. The
+wrapper shows the popup and returns true, and **writes no `panel_index`**: the highlight
+stays on the tab the reader was on, dismissing the popup leaves them there, and
+`meguru_config_panel_index` can never be saved as an index that names no panel. That is
+also why the clamp counts *panels* (`CURATED_PANELS`) rather than entries.
 
 `meguru/ui/info` draws it, and it is the one surface in this plugin handed a plain table:
 `Reader.infoFields` does the gathering, so that "the page on screen" keeps its single
@@ -737,8 +758,11 @@ without calling the original — its own comment reads `--patch
 frontend/apps/reader/modules/readerconfig.lua` — and it does it from a
 `registerPostInitCallback`, i.e. after every plugin has loaded. Plugins load by
 sorted path, so `meguru.koplugin` is always *before* `rakuyomi.koplugin`: the wrap
-`curateConfigMenu` installs at our init is gone before the reader is up, the menu
-shows every stock row Meguru was supposed to drop, and nothing reports it.
+`curateConfigMenu` installs at our init is gone before the reader is up. The own
+menu's bottom-gesture zones and `showMeguruConfigMenu` do not go through that field
+at all, so they are unaffected by the replacement; the repair keeps routes that call
+`ui.config:onShowConfigMenu` — the keyboard shortcut, zen-os's *KOReader reader menu*
+action — opening the own menu too.
 
 Three things make the repair what it is, and each differs from the OPDSBrowser one:
 
@@ -755,11 +779,11 @@ Three things make the repair what it is, and each differs from the OPDSBrowser o
   `genItemTableFromURL`-not-`switchItemTable` lesson again: the decision is made
   where the evidence is.
 
-Chaining is the other half, and it is why this is not a fight: `orig` is whatever
-is in the field *now*, so Rakuyomi's own chapter bar among its buttons survives
-ours. The first repair logs once per process —
-`the config menu was replaced since load; curation re-installed` — and, as with
-the OPDS repair, it deliberately does not name the plugin that did it.
+**The wrapper does not chain `orig`.** It opens `showMeguruConfigMenu` directly, so a
+foreign wrapper around `ReaderConfig` — Rakuyomi's chapter bar among its buttons
+included — cannot add its rows to Meguru's menu or replace it. The first repair logs
+once per process — `the config menu was replaced since load; curation re-installed` —
+and, as with the OPDS repair, it deliberately does not name the plugin that did it.
 
 
 **The shipped SVGs are outline icons, and their paint attributes sit on each `path`.**

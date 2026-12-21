@@ -114,6 +114,7 @@ end
 function Meguru:onReaderReady()
     Reader.applyPanelZoomAnswer(self)
     Reader.applyPanelGesture(self)
+    Reader.installConfigMenuZones(self)
 end
 
 -- Same class on both surfaces; presence of a document picks the menu.

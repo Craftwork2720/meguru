@@ -948,3 +948,15 @@ Each step must pass before the next:
     | e | remove `server_kind` from a marker and open it | the same walk runs: the stream template's `/opds/…/chapter/…/page/` names Maki |
     | f | browse On deck or Recent and open a chapter | with Maki's Komga-compatible API off: a flat marker with `server_kind = "maki"` and one `no JSON answer … (401)`; with it on: the marker lands in the series folder and matches the one opened from Series |
     | g | Covers for folders → Maki | a series folder gets `.cover.jpg` from Maki's `/cover/{id}` |
+
+33. **Meguru's own bottom menu, ahead of stock and zen-os.** Try with zen-os installed and
+    its page browser on the bottom swipe, then with zen-os disabled.
+
+    | # | do | expected |
+    |---|---|---|
+    | a | open a Meguru book, swipe up from the bottom | Meguru's own menu with its four tabs and info icon; not zen-os's page browser or Reader controls |
+    | b | tap the bottom strip just above the footer | the same menu |
+    | c | reach the config dialog another way (keyboard shortcut, zen-os's *KOReader reader menu* action) | the same Meguru menu, never stock MuPDF rows |
+    | d | change tab, close, reopen the book | the same tab comes back (`meguru_config_panel_index`); no `ReaderConfig` dialog in the stack |
+    | e | rotate while the menu is open | it re-lays out rather than leaving old geometry |
+    | f | close the book, open a PDF/EPUB | the bottom gesture is stock's or zen-os's again, not Meguru's menu |

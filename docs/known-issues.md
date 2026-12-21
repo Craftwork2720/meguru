@@ -258,29 +258,6 @@ Part of the design record; [CLAUDE.md](../CLAUDE.md) is the map.
   exists an unrecognised server is handled by the absence of a driver rather than
   by one that returns nothing useful.
 
-- **The bottom menu in a Meguru book belongs to zen-os, and this plugin does not
-  contest it.** Taking the gesture back was tried (`4a0f395`) and deliberately reverted:
-  it is a fight for a gesture with another plugin, and code that can break someone
-  else's books is not worth a cosmetic gain. What that attempt ran into is the reason
-  it is not merely unfinished — wrapping `ReaderConfig.onSwipeShowConfigMenu` and
-  `onTapShowConfigMenu` is not enough, because zen-os takes the bottom of the screen
-  **three** independent ways: a touch zone (`zen_page_browser_reader`,
-  `page_browser.lua:2564`) that calls its page browser without ever reaching the
-  method, re-registered on **every** document open; the two method replacements, which
-  do not chain; and `zen_mode.lua:240-248`, which swallows `onShowConfigMenu` as well,
-  so even a method that *is* reached opens nothing while `features.reader_bottom_menu`
-  is false — its default. Any future attempt has to answer all three, and the middle
-  one is what makes the failure **silent** rather than wrong: the gesture opens the
-  wrong thing, which from the reader's side is indistinguishable from one that was
-  never bound. `curateConfigMenu` still curates the rows and is untouched; with zen-os
-  installed they are reached by whatever zen-os offers in the gesture's place.
-  **It was also verified on a surface that could not show the failure**, and that pair
-  of results is the evidence: the repair passed in a development KOReader under WSL and
-  failed on the Kindle. Every one of the three mechanisms above needs zen-os present, so
-  a session without it exercises only the stock path — where the repair does exactly what
-  it says. A repair aimed at a foreign plugin has to be verified where that plugin is
-  installed, and this is what it costs when it is not.
-
 - **A book opened from a Komga aggregate before this was fixed has a *flat* marker, and the
   fix relocates it rather than moving it.** `books/latest`, `ondeck` and `keep-reading` name no
   series, so those books were written at `<base>/<title>.meguru` with a `flat:` `item_key`; now

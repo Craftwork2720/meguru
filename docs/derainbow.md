@@ -187,10 +187,10 @@ across paints). The row's handler is therefore a write and a `ReZoom`, and nothi
   page-turning reader does not have. Meguru cannot patch that; its own row uses its own
   event and never takes that path. See [known-issues](known-issues.md).
 - **Its `ReaderConfig:init` wrap** sets `self.options = KoptOptions` for any document whose
-  `koptinterface` is non-nil — and Meguru's is `{}`, not nil, so this fires. Meguru's
-  curation replaces the options at menu-open time and `Defaults.apply` runs after the
-  stock defaults are loaded, so the curated dialog is not clobbered; it is worth a look on
-  a device with both installed.
+  `koptinterface` is non-nil — and Meguru's is `{}`, not nil, so this fires. Meguru's own
+  menu builds its rows from `KoptOptions` itself and `Defaults.apply` runs after the stock
+  defaults are loaded, so the curated dialog is not clobbered; it is worth a look on a
+  device with both installed.
 - **The ABI is frozen at 0.0.12, and nothing enforces that.** The four prototypes match the
   vendored pair and nothing checks them against anything. This is the deliberate side of the
   trade above — a newer upstream release cannot break the row — but it also means a fix in

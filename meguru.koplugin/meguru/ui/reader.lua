@@ -2055,6 +2055,189 @@ local function installInfoPanel(config)
     end
 end
 
+-- Owned by Meguru: no ReaderConfig hook or KoptOptions table in its path.
+local function showMeguruConfigMenu(plugin)
+    local ui = plugin and plugin.ui
+    local doc = ui and ui.document
+    if not (doc and doc.provider == "meguru" and doc.configurable) then
+        return false
+    end
+    local existing = plugin._meguru_config_dialog
+    if existing then
+        if UIManager:isWidgetShown(existing) then
+            return true
+        end
+        plugin._meguru_config_dialog = nil
+    end
+    local fields = Reader.infoFields(ui)
+    Icons.setProgress(fields and fields.page, fields and fields.total)
+    local ConfigDialog = require("ui/widget/configdialog")
+    local dialog
+    local close_callback = function()
+        if plugin._meguru_config_dialog == dialog then
+            plugin._meguru_config_dialog = nil
+        end
+        local ds = ui.doc_settings
+        if ds and dialog and dialog.panel_index then
+            ds:saveSetting("meguru_config_panel_index", dialog.panel_index)
+        end
+    end
+    dialog = ConfigDialog:new{
+        document = doc,
+        ui = ui,
+        configurable = doc.configurable,
+        config_options = buildCuratedOptions(ui),
+        is_always_active = true,
+        covers_footer = true,
+        close_callback = close_callback,
+    }
+    local owner = { ui = ui, config_dialog = dialog }
+    redirectDefaults(owner)
+    installInfoPanel(owner)
+    plugin._meguru_config_dialog = dialog
+    local ds = ui.doc_settings
+    local panel_index = tonumber(ds and ds:readSetting("meguru_config_panel_index")) or 1
+    panel_index = math.max(1, math.min(CURATED_PANELS, panel_index))
+    dialog:onShowConfigPanel(panel_index)
+    UIManager:show(dialog)
+    return true
+end
+
+local function openMeguruConfigMenu(plugin)
+    local ok, shown = pcall(showMeguruConfigMenu, plugin)
+    if not ok then
+        logger.warn("Meguru: config menu failed:", shown)
+        return false
+    end
+    return shown == true
+end
+
+local function closeMeguruConfigMenu(plugin)
+    local dialog = plugin and plugin._meguru_config_dialog
+    if not dialog then
+        return false
+    end
+    pcall(function() dialog:closeDialog() end)
+    if plugin._meguru_config_dialog == dialog then
+        plugin._meguru_config_dialog = nil
+    end
+    return true
+end
+
+local CONFIG_TAP_OVERRIDES = {
+    "readerconfigmenu_tap",
+    "readerconfigmenu_ext_tap",
+}
+local CONFIG_SWIPE_OVERRIDES = {
+    "zen_page_browser_reader",
+    "readerconfigmenu_swipe",
+    "readerconfigmenu_ext_swipe",
+    "paging_swipe",
+    "rolling_swipe",
+}
+local CONFIG_PAN_OVERRIDES = {
+    "readerconfigmenu_pan",
+    "readerconfigmenu_ext_pan",
+    "paging_pan",
+    "rolling_pan",
+}
+
+local function configMenuAllows(ui, kind, ges)
+    local config = ui and ui.config
+    local mode = config and config.activation_menu or "swipe_tap"
+    if kind == "tap" then
+        return mode ~= "swipe"
+    end
+    return mode ~= "tap" and type(ges) == "table" and ges.direction == "north"
+end
+
+-- Meguru's own zones: stock and zen-os menus must not see the gesture first.
+function Reader.installConfigMenuZones(plugin)
+    local ui = plugin and plugin.ui
+    local doc = ui and ui.document
+    if not (doc and doc.provider == "meguru")
+            or type(ui.registerTouchZones) ~= "function" then
+        return false
+    end
+    local defaults = rawget(_G, "G_defaults")
+    local zone = defaults and defaults:readSetting("DTAP_ZONE_CONFIG")
+        or { x = 0, y = 7 / 8, w = 1, h = 1 / 8 }
+    local zone_ext = defaults and defaults:readSetting("DTAP_ZONE_CONFIG_EXT")
+        or { x = 1 / 4, y = 4 / 5, w = 2 / 4, h = 1 / 5 }
+    local function screen_zone(z)
+        return {
+            ratio_x = z.x, ratio_y = z.y, ratio_w = z.w, ratio_h = z.h,
+        }
+    end
+    local swipe_y = math.min(zone.y, 0.86)
+    local swipe_zone = {
+        ratio_x = zone.x, ratio_y = swipe_y,
+        ratio_w = zone.w, ratio_h = 1 - swipe_y,
+    }
+    local function tapHandler()
+        if not configMenuAllows(ui, "tap") then
+            return false
+        end
+        return openMeguruConfigMenu(plugin)
+    end
+    local function swipeHandler(ges)
+        if not configMenuAllows(ui, "swipe", ges) then
+            return false
+        end
+        return openMeguruConfigMenu(plugin)
+    end
+    local zones = {
+        {
+            id = "meguru_configmenu_tap", ges = "tap",
+            screen_zone = screen_zone(zone),
+            overrides = CONFIG_TAP_OVERRIDES, handler = tapHandler,
+        },
+        {
+            id = "meguru_configmenu_ext_tap", ges = "tap",
+            screen_zone = screen_zone(zone_ext),
+            overrides = CONFIG_TAP_OVERRIDES, handler = tapHandler,
+        },
+        {
+            id = "meguru_configmenu_swipe", ges = "swipe",
+            screen_zone = swipe_zone,
+            overrides = CONFIG_SWIPE_OVERRIDES, handler = swipeHandler,
+        },
+        {
+            id = "meguru_configmenu_ext_swipe", ges = "swipe",
+            screen_zone = screen_zone(zone_ext),
+            overrides = CONFIG_SWIPE_OVERRIDES, handler = swipeHandler,
+        },
+        {
+            id = "meguru_configmenu_pan", ges = "pan",
+            screen_zone = screen_zone(zone),
+            overrides = CONFIG_PAN_OVERRIDES, handler = swipeHandler,
+        },
+        {
+            id = "meguru_configmenu_ext_pan", ges = "pan",
+            screen_zone = screen_zone(zone_ext),
+            overrides = CONFIG_PAN_OVERRIDES, handler = swipeHandler,
+        },
+    }
+    local ok, err = pcall(ui.registerTouchZones, ui, zones)
+    if not ok then
+        logger.warn("Meguru: config menu zones failed:", err)
+        return false
+    end
+    ui._meguru_config_zones = zones
+    return true
+end
+
+local function removeConfigMenuZones(ui)
+    local zones = ui and ui._meguru_config_zones
+    if not zones then
+        return
+    end
+    ui._meguru_config_zones = nil
+    if type(ui.unRegisterTouchZones) == "function" then
+        pcall(ui.unRegisterTouchZones, ui, zones)
+    end
+end
+
 -- Reported once per process, not once per repair.
 local config_menu_repair_logged = false
 
@@ -2069,23 +2252,10 @@ local function curateConfigMenu(plugin)
     if config._meguru_curated == config.onShowConfigMenu then
         return false
     end
-    local orig = config.onShowConfigMenu
-    local wrapper = function(cfg, ...)
--- cfg.ui is this ReaderUI; options are refreshed before orig builds the dialog.
--- Before orig: the info icon reads this ratio as the dialog is built.
-        local fields = Reader.infoFields(cfg.ui)
-        Icons.setProgress(fields and fields.page, fields and fields.total)
-        cfg.options = buildCuratedOptions(cfg.ui)
--- Clamped to panels, not entries: a stock index could land on the Info button.
-        if type(cfg.last_panel_index) ~= "number" or cfg.last_panel_index < 1 then
-            cfg.last_panel_index = 1
-        elseif cfg.last_panel_index > CURATED_PANELS then
-            cfg.last_panel_index = CURATED_PANELS
-        end
-        local ret = orig(cfg, ...)
-        redirectDefaults(cfg)
-        installInfoPanel(cfg)
-        return ret
+-- Our own menu, so a foreign wrapper around ReaderConfig cannot replace it.
+    local wrapper = function()
+        openMeguruConfigMenu(plugin)
+        return true
     end
     config._meguru_curated = wrapper
     config.onShowConfigMenu = wrapper
@@ -2541,6 +2711,16 @@ function Reader.install(plugin)
     end
 
     curateConfigMenu(plugin)
+    Reader.installConfigMenuZones(plugin)
+    plugin.onCloseConfigMenu = function(self)
+        return closeMeguruConfigMenu(self)
+    end
+    plugin.onSetDimensions = function(self)
+        local dialog = self._meguru_config_dialog
+        if dialog and type(dialog.init) == "function" then
+            pcall(function() dialog:init() end)
+        end
+    end
 
 -- Re-installed at ReaderReady, provably later than a plugin's replacement.
     if type(ui.registerPostReaderReadyCallback) == "function" then
@@ -2550,6 +2730,7 @@ function Reader.install(plugin)
                 logger.info("Meguru: the config menu was replaced since load;"
                     .. " curation re-installed")
             end
+            Reader.installConfigMenuZones(plugin)
         end)
 
 -- Take the crop seam back at ReaderReady, later than every plugin's init.
@@ -2790,6 +2971,8 @@ end
 -- Rotation restored first, so the screen is right before a socket wait.
     plugin.onCloseDocument = function(self)
         removeTwoFingerZone(self.ui)
+        closeMeguruConfigMenu(self)
+        removeConfigMenuZones(self.ui)
         unregisterPairOffsetAction()
         unregisterPanelViewAction()
         if self._meguru_wide_rotate_installed then
@@ -2802,6 +2985,8 @@ end
 
     plugin.onClose = function(self)
         removeTwoFingerZone(self.ui)
+        closeMeguruConfigMenu(self)
+        removeConfigMenuZones(self.ui)
         unregisterPairOffsetAction()
         unregisterPanelViewAction()
         if self._meguru_wide_rotate_installed then
