@@ -2064,13 +2064,14 @@ local function curateConfigMenu(plugin)
     if not (config and type(config.onShowConfigMenu) == "function") then
         return false
     end
+-- Kept curated: other menus (zen-os reader controls) read this table too.
+    config.options = buildCuratedOptions(plugin.ui)
     if config._meguru_curated == config.onShowConfigMenu then
         return false
     end
     local orig = config.onShowConfigMenu
     local wrapper = function(cfg, ...)
-        local stock_options = cfg.options
--- cfg.ui is this ReaderUI; options are swapped before orig builds the dialog.
+-- cfg.ui is this ReaderUI; options are refreshed before orig builds the dialog.
 -- Before orig: the info icon reads this ratio as the dialog is built.
         local fields = Reader.infoFields(cfg.ui)
         Icons.setProgress(fields and fields.page, fields and fields.total)
@@ -2084,8 +2085,6 @@ local function curateConfigMenu(plugin)
         local ret = orig(cfg, ...)
         redirectDefaults(cfg)
         installInfoPanel(cfg)
--- Hand the module's stock options back so nothing else sees the subset.
-        cfg.options = stock_options
         return ret
     end
     config._meguru_curated = wrapper

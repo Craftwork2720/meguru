@@ -12,6 +12,13 @@ replaced: rows the engine does not implement (page margins, auto-straighten, the
 and zoom-matrix family) are dropped, because each would set a value with no visible
 effect.
 
+**`ui.config.options` stays curated for the whole book, not only while the dialog is
+open.** Other surfaces read that table directly instead of opening `ReaderConfig` —
+zen-os's *Reader controls* panel among them — and stock `KoptOptions` would put its
+MuPDF-only rows back in front of a reader there. The table is rebuilt on every menu open
+and at `ReaderReady`, because some rows depend on the device and on plugins loaded after
+this one.
+
 **The four tabs carry this plugin's icons, and a PDF's carry KOReader's**, which is
 worth knowing before anyone "simplifies" it. `meguru/icons` gives the tabs names of
 its own (`meguru.rotation`) and wraps `IconWidget` to resolve *only those names* to
